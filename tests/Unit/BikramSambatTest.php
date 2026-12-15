@@ -54,6 +54,8 @@ class BikramSambatTest extends TestCase
     public function test_parse_and_format_helpers(): void
     {
         $this->assertSame('2026-11-04', BikramSambat::parseDate('2083-07-18')?->toDateString());
+        $this->assertSame('2026-04-14', BikramSambat::parseDate('बैशाख १, २०८३')?->toDateString());
+        $this->assertSame('2026-04-14', BikramSambat::parseDate('२०८३-०१-०१')?->toDateString());
         $this->assertSame('2083-07-18', BikramSambat::toBsString('2026-11-04'));
         $this->assertSame('Kartik 18, 2083', BikramSambat::formatAdToBs('2026-11-04'));
         $this->assertSame('Kartik 2083', BikramSambat::formatMonth(2083, 7));
@@ -93,5 +95,6 @@ class BikramSambatTest extends TestCase
         $this->assertNull(BikramSambat::toAd(1999, 1, 1));
         $this->assertNull(BikramSambat::toAd(2101, 1, 1));
         $this->assertNull(BikramSambat::parseDate('not-a-date'));
+        $this->assertNull(BikramSambat::parseDate('बैशाख ३२, २०८३'));
     }
 }

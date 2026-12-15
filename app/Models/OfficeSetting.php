@@ -17,10 +17,25 @@ use Throwable;
     'email',
     'logo_path',
     'thumbnail_path',
+    'saturday_off',
+    'holiday_work_as_overtime',
 ])]
 class OfficeSetting extends Model
 {
     use HasFactory;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'saturday_off' => 'boolean',
+            'holiday_work_as_overtime' => 'boolean',
+        ];
+    }
 
     /**
      * Retrieve the active office profile or a default instance when unseeded.
@@ -43,6 +58,8 @@ class OfficeSetting extends Model
             'address' => 'Janakpur, Nepal',
             'phone' => null,
             'email' => null,
+            'saturday_off' => true,
+            'holiday_work_as_overtime' => true,
         ]);
     }
 

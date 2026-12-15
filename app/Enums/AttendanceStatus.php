@@ -11,4 +11,7 @@ enum AttendanceStatus: string
     case Absent = 'Absent';
     case Leave = 'Leave';
     case Holiday = 'Holiday';
+    case HolidayPresent = 'Holiday Present';
+    case HolidayPresentIncomplete = 'Holiday Present (Incomplete)';
+    case Weekend = 'Weekend';
 }

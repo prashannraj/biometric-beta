@@ -145,9 +145,18 @@
                                 'Present' => 'bg-emerald-50 text-emerald-700',
                                 'Late' => 'bg-amber-50 text-amber-700',
                                 'Leave' => 'bg-sky-50 text-sky-700',
-                                'Holiday' => 'bg-purple-50 text-purple-700',
+                                'Holiday', 'Holiday Present', 'Holiday Present (Incomplete)' => 'bg-purple-50 text-purple-700',
+                                'Weekend' => 'bg-indigo-50 text-indigo-700',
                                 default => 'bg-rose-50 text-rose-700',
                             };
+                            $statusLabel = $record->status->value;
+                            if (in_array($record->status, [
+                                \App\Enums\AttendanceStatus::Holiday,
+                                \App\Enums\AttendanceStatus::HolidayPresent,
+                                \App\Enums\AttendanceStatus::HolidayPresentIncomplete,
+                            ], true) && isset($holidayTitles[$record->employee_id])) {
+                                $statusLabel .= ' — '.$holidayTitles[$record->employee_id];
+                            }
                         @endphp
                         <tr>
                             <td class="px-4 py-3 font-mono">
@@ -167,7 +176,7 @@
                             <td class="px-4 py-3 font-medium text-slate-800">{{ $record->worked_minutes }}m</td>
                             <td class="px-4 py-3">
                                 <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium {{ $badgeClass }}">
-                                    {{ $record->status->value }}
+                                    {{ $statusLabel }}
                                 </span>
                             </td>
                             <td class="px-4 py-3 text-right">

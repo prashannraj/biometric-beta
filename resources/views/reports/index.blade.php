@@ -145,6 +145,10 @@
                             <th class="px-3 py-2 whitespace-nowrap text-center">Late</th>
                             <th class="px-3 py-2 whitespace-nowrap text-center">Absent</th>
                             <th class="px-3 py-2 whitespace-nowrap text-center">Leave</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center">Working Days</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center">Weekend</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center">Holiday</th>
+                            <th class="px-3 py-2 whitespace-nowrap text-center">Holiday Present</th>
                             <th class="px-3 py-2 whitespace-nowrap text-right">Late Mins</th>
                             <th class="px-3 py-2 whitespace-nowrap text-right">OT Mins</th>
                             <th class="px-3 py-2 whitespace-nowrap text-right">Worked Hours</th>
@@ -163,13 +167,17 @@
                                 <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-amber-600 whitespace-nowrap">{{ $row['late_days'] }}</td>
                                 <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-rose-600 whitespace-nowrap">{{ $row['absent_days'] }}</td>
                                 <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-sky-600 whitespace-nowrap">{{ $row['leave_days'] }}</td>
+                                <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-slate-700 whitespace-nowrap">{{ $row['working_days'] }}</td>
+                                <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-indigo-700 whitespace-nowrap">{{ $row['weekend_days'] }}</td>
+                                <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-purple-700 whitespace-nowrap">{{ $row['holiday_days'] }}</td>
+                                <td class="px-3 py-2.5 text-xs sm:text-sm text-center font-semibold text-purple-700 whitespace-nowrap">{{ $row['holiday_present_days'] }}</td>
                                 <td class="px-3 py-2.5 text-xs sm:text-sm text-right font-medium text-slate-700 whitespace-nowrap">{{ $row['total_late_minutes'] }}</td>
                                 <td class="px-3 py-2.5 text-xs sm:text-sm text-right font-medium text-slate-700 whitespace-nowrap">{{ $row['total_overtime_minutes'] }}</td>
                                 <td class="px-3 py-2.5 text-xs sm:text-sm font-mono font-semibold text-slate-900 whitespace-nowrap">{{ $row['total_worked_hours'] }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="12" class="px-3 py-2 text-center text-slate-500 whitespace-nowrap">No attendance records found for the selected period.</td>
+                                <td colspan="16" class="px-3 py-2 text-center text-slate-500 whitespace-nowrap">No attendance records found for the selected period.</td>
                             </tr>
                         @endforelse
                     </tbody>

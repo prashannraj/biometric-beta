@@ -39,7 +39,11 @@ class DashboardController extends Controller
         $activeEmployeesCount = Employee::query()->active()->count();
         $presentTodayCount = DailyAttendance::query()
             ->whereDate('attendance_date', $todayString)
-            ->where('status', AttendanceStatus::Present)
+            ->whereIn('status', [
+                AttendanceStatus::Present,
+                AttendanceStatus::HolidayPresent,
+                AttendanceStatus::HolidayPresentIncomplete,
+            ])
             ->count();
         $lateTodayCount = DailyAttendance::query()
             ->whereDate('attendance_date', $todayString)
@@ -104,6 +108,6 @@ class DashboardController extends Controller
 
         return redirect()
             ->back(fallback: route('dashboard'))
-            ->with('status', "Recalculated {$recalculatedCount} daily attendance record(s) from punch logs.");
+            ->with('status', "Recalculated {$recalculatedCount} existing attendance day(s) from punch logs and daily records.");
     }
 }

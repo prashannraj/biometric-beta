@@ -50,6 +50,10 @@
                         <th class="px-4 py-3 text-center">Late</th>
                         <th class="px-4 py-3 text-center">Absent</th>
                         <th class="px-4 py-3 text-center">Leave</th>
+                        <th class="px-4 py-3 text-center">Working Days</th>
+                        <th class="px-4 py-3 text-center">Weekend</th>
+                        <th class="px-4 py-3 text-center">Holiday</th>
+                        <th class="px-4 py-3 text-center">Holiday Present</th>
                         <th class="px-4 py-3 text-right">Late Mins</th>
                         <th class="px-4 py-3 text-right">OT Mins</th>
                         <th class="px-4 py-3 text-right">Worked Hours</th>
@@ -68,13 +72,17 @@
                             <td class="px-4 py-3 text-center font-semibold text-amber-600">{{ $row['late_days'] }}</td>
                             <td class="px-4 py-3 text-center font-semibold text-rose-600">{{ $row['absent_days'] }}</td>
                             <td class="px-4 py-3 text-center font-semibold text-sky-600">{{ $row['leave_days'] }}</td>
+                            <td class="px-4 py-3 text-center font-semibold text-slate-700">{{ $row['working_days'] ?? 0 }}</td>
+                            <td class="px-4 py-3 text-center font-semibold text-indigo-700">{{ $row['weekend_days'] ?? 0 }}</td>
+                            <td class="px-4 py-3 text-center font-semibold text-purple-700">{{ $row['holiday_days'] ?? 0 }}</td>
+                            <td class="px-4 py-3 text-center font-semibold text-purple-700">{{ $row['holiday_present_days'] ?? 0 }}</td>
                             <td class="px-4 py-3 text-right text-slate-700">{{ $row['total_late_minutes'] }}</td>
                             <td class="px-4 py-3 text-right text-slate-700">{{ $row['total_overtime_minutes'] }}</td>
                             <td class="px-4 py-3 text-right font-mono font-semibold text-slate-900">{{ $row['total_worked_hours'] }}</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="12" class="px-6 py-8 text-center text-slate-500">No employees found for the selected filter.</td>
+                            <td colspan="16" class="px-6 py-8 text-center text-slate-500">No employees found for the selected filter.</td>
                         </tr>
                     @endforelse
                 </tbody>

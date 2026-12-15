@@ -68,6 +68,14 @@ Route::middleware('auth')->group(function (): void {
     Route::put('/setup/leave-categories/{leaveCategory}', [MasterSetupController::class, 'updateLeaveCategory'])->name('setup.leave-categories.update');
     Route::delete('/setup/leave-categories/{leaveCategory}', [MasterSetupController::class, 'destroyLeaveCategory'])->name('setup.leave-categories.destroy');
 
+    Route::get('/setup/public-holidays', [MasterSetupController::class, 'publicHolidays'])->name('setup.public-holidays');
+    Route::get('/setup/public-holidays/template', [MasterSetupController::class, 'publicHolidayTemplate'])->name('setup.public-holidays.template');
+    Route::post('/setup/public-holidays/import', [MasterSetupController::class, 'importPublicHolidays'])->name('setup.public-holidays.import');
+    Route::post('/setup/public-holidays', [MasterSetupController::class, 'storePublicHoliday'])->name('setup.public-holidays.store');
+    Route::patch('/setup/public-holidays/{publicHoliday}/active', [MasterSetupController::class, 'togglePublicHoliday'])->name('setup.public-holidays.toggle');
+    Route::put('/setup/public-holidays/{publicHoliday}', [MasterSetupController::class, 'updatePublicHoliday'])->name('setup.public-holidays.update');
+    Route::delete('/setup/public-holidays/{publicHoliday}', [MasterSetupController::class, 'destroyPublicHoliday'])->name('setup.public-holidays.destroy');
+
     Route::post('/setup/shifts', [MasterSetupController::class, 'storeShift'])->name('setup.shifts.store');
     Route::put('/setup/shifts/{shift}', [MasterSetupController::class, 'updateShift'])->name('setup.shifts.update');
     Route::delete('/setup/shifts/{shift}', [MasterSetupController::class, 'destroyShift'])->name('setup.shifts.destroy');

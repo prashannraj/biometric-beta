@@ -112,6 +112,10 @@
                     <th class="text-center">Late</th>
                     <th class="text-center">Absent</th>
                     <th class="text-center">Leave</th>
+                    <th class="text-center">Working Days</th>
+                    <th class="text-center">Weekend</th>
+                    <th class="text-center">Holiday</th>
+                    <th class="text-center">Holiday Present</th>
                     <th class="text-right">Late Mins</th>
                     <th class="text-right">OT Mins</th>
                     <th class="text-right">Worked Hours</th>
@@ -131,13 +135,17 @@
                         <td class="text-center">{{ $row['late_days'] }}</td>
                         <td class="text-center">{{ $row['absent_days'] }}</td>
                         <td class="text-center">{{ $row['leave_days'] }}</td>
+                        <td class="text-center">{{ $row['working_days'] ?? 0 }}</td>
+                        <td class="text-center">{{ $row['weekend_days'] ?? 0 }}</td>
+                        <td class="text-center">{{ $row['holiday_days'] ?? 0 }}</td>
+                        <td class="text-center">{{ $row['holiday_present_days'] ?? 0 }}</td>
                         <td class="text-right">{{ $row['total_late_minutes'] }}</td>
                         <td class="text-right">{{ $row['total_overtime_minutes'] }}</td>
                         <td class="text-right">{{ $row['total_worked_hours'] }}</td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="13" class="text-center">No attendance records found for the selected period.</td>
+                        <td colspan="17" class="text-center">No attendance records found for the selected period.</td>
                     </tr>
                 @endforelse
             </tbody>

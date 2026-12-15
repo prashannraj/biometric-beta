@@ -83,6 +83,7 @@ class EmployeeController extends Controller
                 'full_name' => $names['full_name'],
                 'full_name_en' => $names['full_name_en'],
                 'full_name_ne' => $names['full_name_ne'],
+                'gender' => $validated['gender'] ?? null,
                 'email' => $this->nullableTrim($validated['email'] ?? null),
                 'phone' => $this->nullableTrim($validated['phone'] ?? null),
                 'department_id' => $validated['department_id'] ?? null,
@@ -113,8 +114,9 @@ class EmployeeController extends Controller
 
         $originalPin = $employee->emp_pin;
         $originalShiftId = $employee->shift_id;
+        $originalGender = $employee->gender;
 
-        [$recalculatedDays, $queuedDevices] = DB::transaction(function () use ($request, $employee, $validated, $originalPin, $originalShiftId): array {
+        [$recalculatedDays, $queuedDevices] = DB::transaction(function () use ($request, $employee, $validated, $originalPin, $originalShiftId, $originalGender): array {
             $names = $this->resolveNames($validated);
 
             $employee->update([
@@ -123,6 +125,7 @@ class EmployeeController extends Controller
                 'full_name' => $names['full_name'],
                 'full_name_en' => $names['full_name_en'],
                 'full_name_ne' => $names['full_name_ne'],
+                'gender' => $validated['gender'] ?? null,
                 'email' => $this->nullableTrim($validated['email'] ?? null),
                 'phone' => $this->nullableTrim($validated['phone'] ?? null),
                 'department_id' => $validated['department_id'] ?? null,
@@ -134,7 +137,7 @@ class EmployeeController extends Controller
             ]);
 
             $recalculated = 0;
-            if ($originalPin !== $employee->emp_pin || $originalShiftId !== $employee->shift_id) {
+            if ($originalPin !== $employee->emp_pin || $originalShiftId !== $employee->shift_id || $originalGender !== $employee->gender) {
                 $recalculated = $this->attendanceCalculator->recalculateAllForEmployee($employee);
             }
 
@@ -188,6 +191,7 @@ class EmployeeController extends Controller
             ],
             'full_name_en' => ['required', 'string', 'max:255'],
             'full_name_ne' => ['nullable', 'string', 'max:255'],
+            'gender' => ['nullable', 'in:female,male,other'],
             'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],

@@ -142,7 +142,8 @@
                                     'Present' => 'bg-emerald-50 text-emerald-700',
                                     'Late' => 'bg-amber-50 text-amber-700',
                                     'Leave' => 'bg-sky-50 text-sky-700',
-                                    'Holiday' => 'bg-purple-50 text-purple-700',
+                                    'Holiday', 'Holiday Present', 'Holiday Present (Incomplete)' => 'bg-purple-50 text-purple-700',
+                                    'Weekend' => 'bg-indigo-50 text-indigo-700',
                                     default => 'bg-rose-50 text-rose-700',
                                 };
                             @endphp

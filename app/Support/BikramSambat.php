@@ -458,12 +458,59 @@ final class BikramSambat
     public static function parseDate(?string $value): ?CarbonImmutable
     {
         $value = trim((string) $value);
+        $asciiDigits = strtr($value, array_flip(self::NEPALI_DIGITS));
 
-        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $value, $matches) !== 1) {
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $asciiDigits, $matches) === 1) {
+            $year = (int) $matches[1];
+            $month = (int) $matches[2];
+            $day = (int) $matches[3];
+
+            return self::isValidDate($year, $month, $day)
+                ? self::toAd($year, $month, $day)
+                : null;
+        }
+
+        $humanReadableDate = preg_replace('/[,，]+/u', ' ', $asciiDigits);
+        $humanReadableDate = preg_replace('/\s+/u', ' ', trim((string) $humanReadableDate));
+
+        if (preg_match('/^([\p{L}\p{M}]+)\s+(\d{1,2})\s+(\d{4})$/u', $humanReadableDate, $matches) !== 1) {
             return null;
         }
 
-        return self::toAd((int) $matches[1], (int) $matches[2], (int) $matches[3]);
+        $monthName = mb_strtolower($matches[1], 'UTF-8');
+        $monthAliases = [
+            'बैशाख' => 1,
+            'जेष्ठ' => 2,
+            'आषाढ़' => 3,
+            'भदौ' => 5,
+            'पौष' => 9,
+        ];
+        $month = $monthAliases[$monthName] ?? null;
+
+        if ($month === null) {
+            foreach (self::MONTHS_NE as $index => $name) {
+                if ($monthName === mb_strtolower($name, 'UTF-8')) {
+                    $month = $index + 1;
+                    break;
+                }
+            }
+        }
+
+        if ($month === null) {
+            foreach (self::MONTHS_EN as $index => $name) {
+                if ($monthName === mb_strtolower($name, 'UTF-8')) {
+                    $month = $index + 1;
+                    break;
+                }
+            }
+        }
+
+        $year = (int) $matches[3];
+        $day = (int) $matches[2];
+
+        return $month !== null && self::isValidDate($year, $month, $day)
+            ? self::toAd($year, $month, $day)
+            : null;
     }
 
     /**

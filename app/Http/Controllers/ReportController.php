@@ -10,17 +10,21 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\MonthlyAttendanceSummary;
 use App\Models\OfficeSetting;
+use App\Services\AttendanceCalendarService;
 use App\Support\BikramSambat;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
+    public function __construct(
+        private readonly AttendanceCalendarService $attendanceCalendar,
+    ) {}
+
     public function index(Request $request): View
     {
         $mode = $this->resolveMode($request);
@@ -189,6 +193,10 @@ class ReportController extends Controller
                 'Late Days',
                 'Absent Days',
                 'Leave Days',
+                'Working Days',
+                'Weekend Days',
+                'Holiday Days',
+                'Holiday Present Days',
                 'Total Late Mins',
                 'Total OT Mins',
                 'Total Worked Hours',
@@ -208,6 +216,10 @@ class ReportController extends Controller
                     $row['late_days'],
                     $row['absent_days'],
                     $row['leave_days'],
+                    $row['working_days'],
+                    $row['weekend_days'],
+                    $row['holiday_days'],
+                    $row['holiday_present_days'],
                     $row['total_late_minutes'],
                     $row['total_overtime_minutes'],
                     $row['total_worked_hours'],
@@ -238,6 +250,7 @@ class ReportController extends Controller
 
         return mb_convert_encoding($str, 'UTF-8', 'UTF-8');
     }
+
     /**
      * @param  array{start: string, end: string, label: string, bs_year?: int, bs_month?: int}  $range
      * @return array{year: int, month: int}|null
@@ -283,6 +296,8 @@ class ReportController extends Controller
             ->whereBetween('attendance_date', [$start, $end])
             ->get()
             ->groupBy('employee_id');
+        $holidaysByDate = $this->attendanceCalendar->activeHolidaysByDate($start, $end);
+        $saturdayOff = (bool) (OfficeSetting::current()->saturday_off ?? true);
 
         $monthlySummariesByEmployee = collect();
         if ($bsPeriod !== null) {
@@ -294,9 +309,31 @@ class ReportController extends Controller
                 ->keyBy('employee_id');
         }
 
-        return $employees->map(function (Employee $employee) use ($attendancesByEmployee, $monthlySummariesByEmployee): array {
+        return $employees->map(function (Employee $employee) use (
+            $attendancesByEmployee,
+            $monthlySummariesByEmployee,
+            $holidaysByDate,
+            $saturdayOff,
+            $start,
+            $end,
+        ): array {
             $records = $attendancesByEmployee->get($employee->id, collect());
             $monthlySummary = $monthlySummariesByEmployee->get($employee->id);
+            $calendarCounts = $this->attendanceCalendar->countPeriod(
+                $employee,
+                $start,
+                $end,
+                $holidaysByDate,
+                $saturdayOff,
+            );
+            $holidayPresentDays = $records
+                ->whereIn('status', [
+                    AttendanceStatus::HolidayPresent,
+                    AttendanceStatus::HolidayPresentIncomplete,
+                ])
+                ->count();
+            $recordOvertimeMinutes = (int) $records->sum('overtime_minutes');
+            $recordWorkedMinutes = (int) $records->sum('worked_minutes');
 
             if ($monthlySummary !== null) {
                 $presentDays = $monthlySummary->present_days;
@@ -304,8 +341,8 @@ class ReportController extends Controller
                 $absentDays = $monthlySummary->absent_days;
                 $leaveDays = $monthlySummary->leave_days;
                 $totalLateMinutes = $monthlySummary->late_minutes;
-                $totalOvertimeMinutes = $monthlySummary->overtime_minutes;
-                $totalWorkedMinutes = $monthlySummary->worked_minutes;
+                $totalOvertimeMinutes = max($monthlySummary->overtime_minutes, $recordOvertimeMinutes);
+                $totalWorkedMinutes = max($monthlySummary->worked_minutes, $recordWorkedMinutes);
             } else {
                 $presentDays = $records->where('status', AttendanceStatus::Present)->count();
                 $lateDays = $records->where('status', AttendanceStatus::Late)->count();
@@ -322,6 +359,10 @@ class ReportController extends Controller
                 'late_days' => $lateDays,
                 'absent_days' => $absentDays,
                 'leave_days' => $leaveDays,
+                'working_days' => $calendarCounts['working_days'],
+                'weekend_days' => $calendarCounts['weekend_days'],
+                'holiday_days' => $calendarCounts['holiday_days'],
+                'holiday_present_days' => $holidayPresentDays,
                 'total_late_minutes' => $totalLateMinutes,
                 'total_overtime_minutes' => $totalOvertimeMinutes,
                 'total_worked_minutes' => $totalWorkedMinutes,

@@ -33,6 +33,7 @@ class AttendanceController extends Controller
     public function daily(Request $request): View
     {
         $selectedDate = $this->resolveSelectedDate($request);
+        $this->attendanceCalculator->recalculateForDate($selectedDate);
         $search = trim((string) $request->query('search', ''));
         $departmentId = $request->query('department_id');
         $statusFilter = trim((string) $request->query('status', ''));
@@ -62,9 +63,14 @@ class AttendanceController extends Controller
         }
 
         $selectedBs = BikramSambat::fromAd($selectedDate);
+        $dailyAttendances = $query->get();
 
         return view('attendance.daily', [
-            'dailyAttendances' => $query->get(),
+            'dailyAttendances' => $dailyAttendances,
+            'holidayTitles' => $this->attendanceCalculator->holidayTitlesForDate(
+                $selectedDate,
+                $dailyAttendances->pluck('employee')->filter()->values(),
+            ),
             'departments' => Department::query()->orderBy('name')->get(),
             'statuses' => AttendanceStatus::cases(),
             'selectedDate' => $selectedDate,
@@ -89,6 +95,7 @@ class AttendanceController extends Controller
         }
 
         $selectedDate = $this->resolveSelectedDate($request);
+        $this->attendanceCalculator->recalculateForDate($selectedDate);
 
         $records = DailyAttendance::query()
             ->with(['employee.department', 'employee.designation', 'employee.shift'])
@@ -177,6 +184,31 @@ class AttendanceController extends Controller
         }
 
         return mb_convert_encoding($str, 'UTF-8', 'UTF-8');
+    }
+
+    private function resolveAttendanceStatus(
+        string $requestedStatus,
+        ?CarbonImmutable $firstIn,
+        AttendanceStatus $calculatedStatus,
+    ): string {
+        if (in_array($calculatedStatus, [
+            AttendanceStatus::Holiday,
+            AttendanceStatus::HolidayPresent,
+            AttendanceStatus::HolidayPresentIncomplete,
+            AttendanceStatus::Weekend,
+        ], true)) {
+            return $calculatedStatus->value;
+        }
+
+        if ($requestedStatus === AttendanceStatus::Leave->value) {
+            return AttendanceStatus::Leave->value;
+        }
+
+        if (in_array($requestedStatus, [AttendanceStatus::Absent->value, AttendanceStatus::Holiday->value], true)) {
+            return $requestedStatus;
+        }
+
+        return $firstIn === null ? AttendanceStatus::Absent->value : $calculatedStatus->value;
     }
 
     /**
@@ -435,7 +467,7 @@ class AttendanceController extends Controller
             'early_leave_minutes' => ['nullable', 'integer', 'min:0'],
             'overtime_minutes' => ['nullable', 'integer', 'min:0'],
             'worked_minutes' => ['nullable', 'integer', 'min:0'],
-            'status' => ['required', 'string', 'in:Present,Late,Absent,Leave,Holiday'],
+            'status' => ['required', 'string', 'in:Present,Late,Absent,Leave,Holiday,Holiday Present,Holiday Present (Incomplete),Weekend'],
             'remarks' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -476,27 +508,29 @@ class AttendanceController extends Controller
             $dateString,
             $firstIn,
             $lastOut,
+            $dailyAttendance->employee,
         );
 
         $resolveMinutes = static fn (int|string|null $submitted, int $computed): int => ($submitted === null || $submitted === '')
             ? $computed
             : (int) $submitted;
 
-        // Respect an explicit Leave/Holiday/Absent; otherwise derive Late vs Present from the shift,
-        // and fall back to Absent when there is no check-in at all.
-        $status = $validated['status'];
-        if (! in_array($status, ['Absent', 'Leave', 'Holiday'], true)) {
-            $status = $firstIn === null ? 'Absent' : $metrics['status']->value;
-        }
+        $status = $this->resolveAttendanceStatus($validated['status'], $firstIn, $metrics['status']);
+        $isCalendarDay = in_array($metrics['status'], [
+            AttendanceStatus::Holiday,
+            AttendanceStatus::HolidayPresent,
+            AttendanceStatus::HolidayPresentIncomplete,
+            AttendanceStatus::Weekend,
+        ], true);
 
         $dailyAttendance->update([
             'attendance_date' => $dateString,
             'first_in' => $firstIn,
             'last_out' => $lastOut,
-            'late_minutes' => $resolveMinutes($validated['late_minutes'] ?? null, $metrics['late_minutes']),
-            'early_leave_minutes' => $resolveMinutes($validated['early_leave_minutes'] ?? null, $metrics['early_leave_minutes']),
-            'overtime_minutes' => $resolveMinutes($validated['overtime_minutes'] ?? null, $metrics['overtime_minutes']),
-            'worked_minutes' => $resolveMinutes($validated['worked_minutes'] ?? null, $metrics['worked_minutes']),
+            'late_minutes' => $resolveMinutes($isCalendarDay ? null : ($validated['late_minutes'] ?? null), $metrics['late_minutes']),
+            'early_leave_minutes' => $resolveMinutes($isCalendarDay ? null : ($validated['early_leave_minutes'] ?? null), $metrics['early_leave_minutes']),
+            'overtime_minutes' => $resolveMinutes($isCalendarDay ? null : ($validated['overtime_minutes'] ?? null), $metrics['overtime_minutes']),
+            'worked_minutes' => $resolveMinutes($isCalendarDay ? null : ($validated['worked_minutes'] ?? null), $metrics['worked_minutes']),
             'status' => $status,
             'remarks' => $validated['remarks'] ?? null,
         ]);
@@ -560,7 +594,7 @@ class AttendanceController extends Controller
             'shift_id' => ['nullable', 'integer', 'exists:shifts,id'],
             'first_in' => ['nullable', 'date_format:Y-m-d H:i:s'],
             'last_out' => ['nullable', 'date_format:Y-m-d H:i:s'],
-            'status' => ['required', 'string', 'in:Present,Late,Absent,Leave,Holiday'],
+            'status' => ['required', 'string', 'in:Present,Late,Absent,Leave,Holiday,Holiday Present,Holiday Present (Incomplete),Weekend'],
             'remarks' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -601,16 +635,14 @@ class AttendanceController extends Controller
             $validated['attendance_date'],
             $firstIn,
             $lastOut,
+            $dailyAttendance->employee,
         );
 
         $resolveMinutes = static fn (int|string|null $submitted, int $computed): int => ($submitted === null || $submitted === '')
             ? $computed
             : (int) $submitted;
 
-        $status = $validated['status'];
-        if (! in_array($status, ['Absent', 'Leave', 'Holiday'], true)) {
-            $status = $firstIn === null ? 'Absent' : $metrics['status']->value;
-        }
+        $status = $this->resolveAttendanceStatus($validated['status'], $firstIn, $metrics['status']);
 
         $dailyAttendance->update([
             'late_minutes' => $resolveMinutes($validated['late_minutes'] ?? null, $metrics['late_minutes']),
@@ -636,13 +668,13 @@ class AttendanceController extends Controller
             'employee_ids' => ['required', 'array', 'min:1'],
             'employee_ids.*' => ['required', 'integer', 'distinct', 'exists:employees,id'],
             'bulk_shift_id' => ['nullable', 'integer', 'exists:shifts,id'],
-            'bulk_status' => ['required', 'in:auto,Present,Late,Absent,Leave,Holiday'],
+            'bulk_status' => ['required', 'in:auto,Present,Late,Absent,Leave,Holiday,Holiday Present,Holiday Present (Incomplete),Weekend'],
             'bulk_first_in_time' => ['nullable', 'date_format:H:i'],
             'bulk_last_out_time' => ['nullable', 'date_format:H:i'],
             'bulk_remarks' => ['nullable', 'string', 'max:500'],
             'overrides' => ['nullable', 'array'],
             'overrides.*' => ['array'],
-            'overrides.*.status' => ['nullable', 'in:Present,Late,Absent,Leave,Holiday'],
+            'overrides.*.status' => ['nullable', 'in:Present,Late,Absent,Leave,Holiday,Holiday Present,Holiday Present (Incomplete),Weekend'],
             'overrides.*.first_in_time' => ['nullable', 'date_format:H:i'],
             'overrides.*.last_out_time' => ['nullable', 'date_format:H:i'],
         ], [
@@ -683,14 +715,14 @@ class AttendanceController extends Controller
                     $dateString,
                     $firstIn,
                     $lastOut,
+                    $employee,
                 );
 
                 $requestedStatus = trim((string) ($overrides['status'] ?? ''));
-                $status = $requestedStatus !== ''
+                $requestedStatus = $requestedStatus !== ''
                     ? $requestedStatus
-                    : ($validated['bulk_status'] !== 'auto'
-                        ? $validated['bulk_status']
-                        : ($firstIn === null ? 'Absent' : $metrics['status']->value));
+                    : ($validated['bulk_status'] !== 'auto' ? $validated['bulk_status'] : 'Absent');
+                $status = $this->resolveAttendanceStatus($requestedStatus, $firstIn, $metrics['status']);
 
                 DailyAttendance::query()->updateOrCreate(
                     [
@@ -807,6 +839,7 @@ class AttendanceController extends Controller
                     ? 'blank PIN and no unique employee name match'
                     : 'employee PIN/Sanket number was not found';
                 $skippedRows[] = "row {$rowNumber}: {$reason}";
+
                 continue;
             }
 
@@ -814,6 +847,7 @@ class AttendanceController extends Controller
             if ($rowMonth === null) {
                 $skipped++;
                 $skippedRows[] = "row {$rowNumber}: invalid BS year or month";
+
                 continue;
             }
 
@@ -822,6 +856,7 @@ class AttendanceController extends Controller
                 if ($summary === null) {
                     $skipped++;
                     $skippedRows[] = "row {$rowNumber}: missing Day (BS) and no valid monthly summary values";
+
                     continue;
                 }
 
@@ -841,6 +876,7 @@ class AttendanceController extends Controller
                 }
 
                 $imported++;
+
                 continue;
             }
 
@@ -849,6 +885,7 @@ class AttendanceController extends Controller
             if ($rowStartDate === null || $rowEndDate === null) {
                 $skipped++;
                 $skippedRows[] = "row {$rowNumber}: BS month is outside the supported calendar";
+
                 continue;
             }
 
@@ -856,6 +893,7 @@ class AttendanceController extends Controller
             if ($date === null || $date->lessThan($rowStartDate) || $date->greaterThan($rowEndDate)) {
                 $skipped++;
                 $skippedRows[] = "row {$rowNumber}: invalid BS day/date or date outside the selected month";
+
                 continue;
             }
 
@@ -892,7 +930,7 @@ class AttendanceController extends Controller
             }
 
             $status = trim((string) ($data['status'] ?? ''));
-            if (! in_array($status, ['Present', 'Late', 'Absent', 'Leave', 'Holiday'], true)) {
+            if (! in_array($status, ['Present', 'Late', 'Absent', 'Leave', 'Holiday', 'Holiday Present', 'Holiday Present (Incomplete)', 'Weekend'], true)) {
                 $status = $firstIn !== null ? 'Present' : 'Absent';
             }
 
@@ -1050,8 +1088,8 @@ class AttendanceController extends Controller
             return 8.0;
         }
 
-        $start = CarbonImmutable::parse('2000-01-01 ' . $shift->start_time);
-        $end = CarbonImmutable::parse('2000-01-01 ' . $shift->end_time);
+        $start = CarbonImmutable::parse('2000-01-01 '.$shift->start_time);
+        $end = CarbonImmutable::parse('2000-01-01 '.$shift->end_time);
 
         if ($end->lessThanOrEqualTo($start)) {
             $end = $end->addDay();

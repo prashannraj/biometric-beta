@@ -5,7 +5,10 @@
 @section('content')
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-slate-900">Master Setup &amp; HR Configuration</h1>
-        <p class="text-sm text-slate-500">Configure Office Profile, Departments, Employee Posts (Designations), Work Shifts, and Leave Categories.</p>
+        <p class="text-sm text-slate-500">Configure office, departments, employee posts, shifts, leave categories, and public holidays.</p>
+        <a href="{{ route('setup.public-holidays') }}" class="mt-3 inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+            Manage Public Holidays
+        </a>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -79,6 +82,18 @@
                         <input id="office_email" name="email" type="email" value="{{ old('email', $office->email) }}"
                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                     </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+                    <label class="inline-flex items-center gap-2 text-sm text-slate-700">
+                        <input type="hidden" name="saturday_off" value="0">
+                        <input type="checkbox" name="saturday_off" value="1" @checked(old('saturday_off', $office->saturday_off ?? true)) class="rounded border-slate-300 text-indigo-600">
+                        <span>Saturday is a weekend</span>
+                    </label>
+                    <label class="inline-flex items-center gap-2 text-sm text-slate-700">
+                        <input type="hidden" name="holiday_work_as_overtime" value="0">
+                        <input type="checkbox" name="holiday_work_as_overtime" value="1" @checked(old('holiday_work_as_overtime', $office->holiday_work_as_overtime ?? true)) class="rounded border-slate-300 text-indigo-600">
+                        <span>Count holiday/weekend work as overtime</span>
+                    </label>
                 </div>
                 <button type="submit" class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-sm font-semibold text-white">
                     Save Office Profile

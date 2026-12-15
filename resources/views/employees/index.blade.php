@@ -32,6 +32,16 @@
                         </div>
                     </div>
 
+                    <div>
+                        <label for="gender" class="block text-xs font-medium text-slate-700 mb-1">Gender (for female-only holidays)</label>
+                        <select id="gender" name="gender" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                            <option value="">Not specified</option>
+                            <option value="female" @selected(old('gender') === 'female')>Female</option>
+                            <option value="male" @selected(old('gender') === 'male')>Male</option>
+                            <option value="other" @selected(old('gender') === 'other')>Other</option>
+                        </select>
+                    </div>
+
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label for="full_name_en" class="block text-xs font-medium text-slate-700 mb-1">Full Name (English) *</label>
@@ -170,7 +180,7 @@
                                     <td class="px-4 py-3">
                                         <div class="font-medium text-slate-900">{{ $employee->full_name_en ?? $employee->full_name }}</div>
                                         <div class="text-xs font-medium text-slate-600">{{ $employee->full_name_ne ?? '—' }}</div>
-                                        <div class="text-xs text-slate-400">{{ $employee->email ?? $employee->phone ?? '—' }}</div>
+                                        <div class="text-xs text-slate-400">{{ $employee->email ?? $employee->phone ?? '—' }} · {{ ucfirst($employee->gender ?? 'gender not specified') }}</div>
                                     </td>
                                     <td class="px-4 py-3 text-slate-600">
                                         <div>{{ $employee->department?->name ?? '—' }}</div>
@@ -218,6 +228,15 @@
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 mb-1">Full Name (नेपालीमा)</label>
                                                 <input name="full_name_ne" type="text" value="{{ $employee->full_name_ne }}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                                            </div>
+                                            <div>
+                                                <label class="block text-xs font-medium text-slate-600 mb-1">Gender</label>
+                                                <select name="gender" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                                                    <option value="">Not specified</option>
+                                                    <option value="female" @selected($employee->gender === 'female')>Female</option>
+                                                    <option value="male" @selected($employee->gender === 'male')>Male</option>
+                                                    <option value="other" @selected($employee->gender === 'other')>Other</option>
+                                                </select>
                                             </div>
                                             <div>
                                                 <label class="block text-xs font-medium text-slate-600 mb-1">Department</label>

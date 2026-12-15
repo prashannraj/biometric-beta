@@ -106,6 +106,10 @@
                         <th class="px-3 py-2 text-center">Late</th>
                         <th class="px-3 py-2 text-center">Absent</th>
                         <th class="px-3 py-2 text-center">Leave</th>
+                        <th class="px-3 py-2 text-center">Working Days</th>
+                        <th class="px-3 py-2 text-center">Weekend</th>
+                        <th class="px-3 py-2 text-center">Holiday</th>
+                        <th class="px-3 py-2 text-center">Holiday Present</th>
                         <th class="px-3 py-2 text-right">Late Mins</th>
                         <th class="px-3 py-2 text-right">OT Mins</th>
                         <th class="px-3 py-2 text-right">Worked Hours</th>
@@ -124,13 +128,17 @@
                             <td class="px-3 py-2 text-center">{{ $row['late_days'] }}</td>
                             <td class="px-3 py-2 text-center">{{ $row['absent_days'] }}</td>
                             <td class="px-3 py-2 text-center">{{ $row['leave_days'] }}</td>
+                            <td class="px-3 py-2 text-center">{{ $row['working_days'] ?? 0 }}</td>
+                            <td class="px-3 py-2 text-center">{{ $row['weekend_days'] ?? 0 }}</td>
+                            <td class="px-3 py-2 text-center">{{ $row['holiday_days'] ?? 0 }}</td>
+                            <td class="px-3 py-2 text-center">{{ $row['holiday_present_days'] ?? 0 }}</td>
                             <td class="px-3 py-2 text-right font-mono">{{ $row['total_late_minutes'] }}</td>
                             <td class="px-3 py-2 text-right font-mono">{{ $row['total_overtime_minutes'] }}</td>
                             <td class="px-3 py-2 text-right font-mono">{{ $row['total_worked_hours'] }}</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="12" class="px-3 py-4 text-center text-slate-500">No attendance records found.</td>
+                            <td colspan="16" class="px-3 py-4 text-center text-slate-500">No attendance records found.</td>
                         </tr>
                     @endforelse
                 </tbody>
