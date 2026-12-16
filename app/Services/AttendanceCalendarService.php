@@ -52,6 +52,13 @@ class AttendanceCalendarService
             ];
         }
 
+        if (! $saturdayOff && CarbonImmutable::parse($date)->isSunday()) {
+            return [
+                'status' => AttendanceStatus::Weekend,
+                'holiday_title' => null,
+            ];
+        }
+
         return null;
     }
 

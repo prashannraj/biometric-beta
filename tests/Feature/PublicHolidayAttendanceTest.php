@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Enums\AttendanceStatus;
+use App\Models\AttendanceLog;
 use App\Models\DailyAttendance;
 use App\Models\Employee;
 use App\Models\OfficeSetting;
@@ -249,6 +250,40 @@ class PublicHolidayAttendanceTest extends TestCase
             ->assertSee('Holiday — Public Holiday Title');
     }
 
+    public function test_sunday_weekly_off_overtime_punch(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $employee = Employee::query()->where('emp_pin', '1001')->firstOrFail();
+
+        // Create office setting with Sunday weekly off (NGO/2-day weekend configuration)
+        OfficeSetting::query()->create([
+            'office_name' => 'Test NGO Office',
+            'address' => 'Kathmandu',
+            'saturday_off' => true,
+            'sunday_off' => true,
+            'holiday_work_as_overtime' => true,
+        ]);
+
+        // Punch in on Sunday with a full shift (with holiday_work_as_overtime enabled)
+        $this->createAttendanceLog($employee->emp_pin, '2026-12-08 09:00:00');
+        $this->createAttendanceLog($employee->emp_pin, '2026-12-08 17:00:00');
+
+        $this->actingAs(User::query()->where('email', 'superadmin@biotime.local')->firstOrFail())
+            ->get(route('attendance.daily', ['date' => '2026-12-08']))
+            ->assertOk();
+
+        $daily = DailyAttendance::where('employee_id', $employee->id)
+            ->whereDate('attendance_date', '2026-12-08')
+            ->first();
+
+        $this->assertNotNull($daily);
+        $this->assertSame(AttendanceStatus::HolidayPresent->value, $daily->status);
+        $this->assertSame(0, $daily->late_minutes);
+        $this->assertSame(0, $daily->early_leave_minutes);
+        $this->assertSame(480, $daily->worked_minutes);
+        $this->assertSame(480, $daily->overtime_minutes);
+    }
+
     public function test_report_exports_working_weekend_holiday_and_holiday_present_counts(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -310,6 +345,14 @@ class PublicHolidayAttendanceTest extends TestCase
             'ad_date' => $date,
             'holiday_type' => $type,
             'is_active' => true,
+        ]);
+    }
+
+    private function createAttendanceLog(string $empPin, string $punchTime): void
+    {
+        AttendanceLog::query()->create([
+            'emp_pin' => $empPin,
+            'punch_time' => $punchTime,
         ]);
     }
 }

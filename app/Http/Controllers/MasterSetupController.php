@@ -55,7 +55,9 @@ class MasterSetupController extends Controller
             'phone' => ['nullable', 'string', 'max:50'],
             'email' => ['nullable', 'email', 'max:255'],
             'saturday_off' => ['sometimes', 'boolean'],
+            'sunday_off' => ['sometimes', 'boolean'],
             'holiday_work_as_overtime' => ['sometimes', 'boolean'],
+            'weekly_off_days' => ['sometimes', 'array'],
             'logo' => ['nullable', 'file', 'image', 'mimes:png,jpg,jpeg,webp,svg', 'max:2048'],
             'thumbnail' => ['nullable', 'file', 'image', 'mimes:png,jpg,jpeg,webp,svg', 'max:1024'],
         ]);
@@ -64,10 +66,31 @@ class MasterSetupController extends Controller
         $saturdayOff = $request->has('saturday_off')
             ? $request->boolean('saturday_off')
             : (bool) ($office->saturday_off ?? true);
+        $sundayOff = $request->has('sunday_off')
+            ? $request->boolean('sunday_off')
+            : (bool) ($office->sunday_off ?? false);
         $holidayWorkAsOvertime = $request->has('holiday_work_as_overtime')
             ? $request->boolean('holiday_work_as_overtime')
             : (bool) ($office->holiday_work_as_overtime ?? true);
+
+        // Derive weekly_off_days from individual checkboxes or use provided value
+        $weeklyOffDays = $request->has('weekly_off_days')
+            ? array_map('strtolower', $request->get('weekly_off_days'))
+            : null;
+        if ($weeklyOffDays === null) {
+            // Derive from individual booleans for backward compatibility
+            $weeklyOffDays = [];
+            if ($saturdayOff) {
+                $weeklyOffDays[] = 'saturday';
+            }
+            if ($sundayOff) {
+                $weeklyOffDays[] = 'sunday';
+            }
+            $weeklyOffDays = empty($weeklyOffDays) ? ['saturday'] : $weeklyOffDays;
+        }
+
         $calendarSettingsChanged = (bool) ($office->saturday_off ?? true) !== $saturdayOff
+            || (bool) ($office->sunday_off ?? false) !== $sundayOff
             || (bool) ($office->holiday_work_as_overtime ?? true) !== $holidayWorkAsOvertime;
         $office->fill([
             'office_name' => trim($validated['office_name']),
@@ -75,7 +98,9 @@ class MasterSetupController extends Controller
             'phone' => isset($validated['phone']) ? trim($validated['phone']) : null,
             'email' => isset($validated['email']) ? trim($validated['email']) : null,
             'saturday_off' => $saturdayOff,
+            'sunday_off' => $sundayOff,
             'holiday_work_as_overtime' => $holidayWorkAsOvertime,
+            'weekly_off_days' => $weeklyOffDays,
         ]);
 
         // Handle logo upload: delete old file, store new one

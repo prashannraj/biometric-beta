@@ -89,6 +89,12 @@
                         <input type="checkbox" name="saturday_off" value="1" @checked(old('saturday_off', $office->saturday_off ?? true)) class="rounded border-slate-300 text-indigo-600">
                         <span>Saturday is a weekend</span>
                     </label>
+
+                    <label class=\"inline-flex items-center gap-2 text-sm text-slate-700\">
+                        <input type=\"hidden\" name=\"sunday_off\" value=\"0\">
+                        <input type=\"checkbox\" name=\"sunday_off\" value=\"1\" @checked(old('sunday_off', $office->sunday_off ?? false)) class=\"rounded border-slate-300 text-indigo-600\">
+                        <span>Sunday is a weekend (for NGOs / 2-day weekend)</span>
+                    </label>
                     <label class="inline-flex items-center gap-2 text-sm text-slate-700">
                         <input type="hidden" name="holiday_work_as_overtime" value="0">
                         <input type="checkbox" name="holiday_work_as_overtime" value="1" @checked(old('holiday_work_as_overtime', $office->holiday_work_as_overtime ?? true)) class="rounded border-slate-300 text-indigo-600">

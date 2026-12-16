@@ -19,7 +19,8 @@ use Throwable;
     'thumbnail_path',
     'saturday_off',
     'holiday_work_as_overtime',
-])]
+    'sunday_off',
+]),]
 class OfficeSetting extends Model
 {
     use HasFactory;
@@ -34,6 +35,7 @@ class OfficeSetting extends Model
         return [
             'saturday_off' => 'boolean',
             'holiday_work_as_overtime' => 'boolean',
+            'sunday_off' => 'boolean',
         ];
     }
 
@@ -59,6 +61,7 @@ class OfficeSetting extends Model
             'phone' => null,
             'email' => null,
             'saturday_off' => true,
+            'sunday_off' => false,
             'holiday_work_as_overtime' => true,
         ]);
     }
@@ -81,5 +84,49 @@ class OfficeSetting extends Model
         }
 
         return asset('storage/' . $this->thumbnail_path);
+    }
+
+    /** Get the weekly off days as a JSON array. */
+    public function getWeeklyOffDaysAttribute(): array
+    {
+        $days = $this->weekly_off_days ?? [];
+        if (! empty($days)) {
+            return array_map('strtolower', $days);
+        }
+
+        // Derive from individual booleans for backward compatibility
+        $result = [];
+        if ($this->saturday_off) {
+            $result[] = 'saturday';
+        }
+        if ($this->sunday_off) {
+            $result[] = 'sunday';
+        }
+        return empty($result) ? ['saturday'] : $result;
+    }
+
+    /** Mutator for weekly_off_days */
+    public function setWeeklyOffDaysAttribute(?array $value): void
+    {
+        $this->attributes['weekly_off_days'] = $value ?? [];
+    }
+
+    /** Check if a specific day is a weekly off day. */
+    public function isWeeklyOffDay(string $day): bool
+    {
+        $day = strtolower($day);
+        $days = $this->getWeeklyOffDaysAttribute();
+        return in_array($day, $days, true);
+    }
+
+    /** Get display label for a weekly off day. */
+    public function getWeeklyOffDayLabel(string $day): string
+    {
+        $day = strtolower($day);
+        return match ($day) {
+            'saturday' => 'Saturday Weekly Off',
+            'sunday' => 'Sunday Weekly Off (for NGOs / 2-day weekend)',
+            default => ucfirst($day).' Weekly Off',
+        };
     }
 }

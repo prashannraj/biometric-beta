@@ -22,7 +22,9 @@ return new class extends Migration
             $table->string('logo_path')->nullable();
             $table->string('thumbnail_path')->nullable();
             $table->boolean('saturday_off')->default(true);
+            $table->boolean('sunday_off')->default(false);
             $table->boolean('holiday_work_as_overtime')->default(true);
+            $table->json('weekly_off_days')->nullable()->default('["saturday"]');
             $table->timestamps();
         });
     }
