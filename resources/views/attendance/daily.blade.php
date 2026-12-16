@@ -3,21 +3,86 @@
 @section('title', 'Daily Attendance')
 
 @section('content')
-    <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    @php
+        $dailyFilterParams = array_filter([
+            'bs_date' => $bsDate,
+            'department_id' => $selectedDepartmentId,
+            'status' => $selectedStatus,
+            'search' => $search,
+        ], static fn ($value): bool => $value !== null && $value !== '');
+    @endphp
+
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 8mm;
+        }
+
+        @media print {
+            html,
+            body {
+                background: #fff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+
+            .no-print,
+            header,
+            footer,
+            nav,
+            aside {
+                display: none !important;
+            }
+
+            main {
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+
+            .daily-report-card {
+                border: none !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
+                margin-top: 0 !important;
+            }
+        }
+    </style>
+
+    <div class="no-print mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
             <h1 class="text-2xl font-bold text-slate-900">Daily Attendance Report</h1>
             <p class="text-sm text-slate-500">Attendance summary calculated for {{ \App\Support\BikramSambat::toNepaliDigits($selectedDateLabel) }} (BS).</p>
         </div>
-        <a
-            href="{{ route('attendance.export', array_filter(['bs_date' => $bsDate])) }}"
-            class="inline-flex items-center rounded-lg bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition"
-        >
-            Export Daily CSV
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+            <a
+                href="{{ route('attendance.daily.print', $dailyFilterParams) }}"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition"
+            >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                <span>Print View</span>
+            </a>
+            <button
+                type="button"
+                onclick="window.print()"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition"
+            >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                <span>Print</span>
+            </button>
+            <a
+                href="{{ route('attendance.export', $dailyFilterParams) }}"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition"
+            >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                <span>Export Daily CSV</span>
+            </a>
+        </div>
     </div>
 
     @can('edit_attendance')
-        <div class="mt-4 rounded-lg border border-slate-200 bg-white" x-data="{ open: {{ $errors->has('csv_file') || $errors->has('bs_year') || $errors->has('bs_month') ? 'true' : 'false' }} }">
+        <div class="no-print mt-4 rounded-lg border border-slate-200 bg-white" x-data="{ open: {{ $errors->has('csv_file') || $errors->has('bs_year') || $errors->has('bs_month') ? 'true' : 'false' }} }">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4">
                 <div>
                     <h2 class="text-sm font-semibold text-slate-900">Monthly Attendance CSV Import</h2>
@@ -70,7 +135,7 @@
     @endcan
 
     @can('edit_attendance')
-        <div class="mt-3 mb-4 flex items-center gap-4">
+        <div class="no-print mt-3 mb-4 flex flex-wrap items-center gap-4">
             <a
                 href="{{ route('attendance.create') }}"
                 class="inline-flex items-center rounded-lg bg-slate-600 hover:bg-slate-700 px-4 py-2 text-sm font-medium text-white shadow-sm transition"
@@ -91,24 +156,20 @@
         </div>
     @endcan
 
-    <div class="w-full overflow-x-auto rounded-lg border border-slate-200 bg-white mt-4">
-        <div class="px-6 py-4 border-b border-slate-200">
+    <div class="daily-report-card w-full rounded-xl border border-slate-200 bg-white mt-4 shadow-sm overflow-hidden">
+        <div class="no-print px-6 py-4 border-b border-slate-200 bg-slate-50/70">
             <form method="GET" action="{{ route('attendance.daily') }}" class="flex flex-wrap items-center gap-3">
                 @include('partials.bs-date-fields', ['prefix' => 'bs', 'bsDate' => $bsDate, 'withMonth' => true, 'showDay' => true])
-                <select name="department_id" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full max-w-md">
+                <select name="department_id" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full sm:w-auto sm:min-w-[180px]">
                     <option value="">All Departments</option>
                     @foreach ($departments as $department)
-                        <option value="{{ $department->id }}" @selected($selectedDepartmentId === $department->id)
-                            >{{ $department->name }}</option
-                        >
+                        <option value="{{ $department->id }}" @selected($selectedDepartmentId === $department->id)>{{ $department->name }}</option>
                     @endforeach
                 </select>
-                <select name="status" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full max-w-md">
+                <select name="status" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full sm:w-auto sm:min-w-[160px]">
                     <option value="">All Statuses</option>
                     @foreach ($statuses as $status)
-                        <option value="{{ $status->value }}" @selected($selectedStatus === $status->value)
-                            >{{ $status->value }}</option
-                        >
+                        <option value="{{ $status->value }}" @selected($selectedStatus === $status->value)>{{ $status->value }}</option>
                     @endforeach
                 </select>
                 <input
@@ -116,89 +177,15 @@
                     name="search"
                     value="{{ $search }}"
                     placeholder="Name, PIN, or Sanket No..."
-                    class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm flex-1 min-w-0"
+                    class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm flex-1 min-w-[180px]"
                 >
                 <button type="submit" class="rounded-lg bg-slate-900 hover:bg-slate-800 px-4 py-1.5 text-sm font-medium text-white">Filter</button>
             </form>
         </div>
-        <div class="w-full overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table class="min-w-full divide-y divide-slate-200 text-sm whitespace-nowrap">
-                <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <tr>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">PIN / Sanket</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Employee</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Department / Post</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">First In</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Last Out</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Late</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Early Leave</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Overtime</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap">Worked</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap text-right">Status</th>
-                        <th class="px-3 py-2.5 text-xs sm:text-sm whitespace-nowrap text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-200 bg-white">
-                    @forelse ($dailyAttendances as $record)
-                        @php
-                            $badgeClass = match ($record->status->value) {
-                                'Present' => 'bg-emerald-50 text-emerald-700',
-                                'Late' => 'bg-amber-50 text-amber-700',
-                                'Leave' => 'bg-sky-50 text-sky-700',
-                                'Holiday', 'Holiday Present', 'Holiday Present (Incomplete)' => 'bg-purple-50 text-purple-700',
-                                'Weekend' => 'bg-indigo-50 text-indigo-700',
-                                default => 'bg-rose-50 text-rose-700',
-                            };
-                            $statusLabel = $record->status->value;
-                            if (in_array($record->status, [
-                                \App\Enums\AttendanceStatus::Holiday,
-                                \App\Enums\AttendanceStatus::HolidayPresent,
-                                \App\Enums\AttendanceStatus::HolidayPresentIncomplete,
-                            ], true) && isset($holidayTitles[$record->employee_id])) {
-                                $statusLabel .= ' — '.$holidayTitles[$record->employee_id];
-                            }
-                        @endphp
-                        <tr>
-                            <td class="px-4 py-3 font-mono">
-                                <div class="font-medium text-slate-900">{{ $record->employee?->emp_pin ?? '—' }}</div>
-                                <div class="text-xs text-slate-400">{{ $record->employee?->sanket_number ?? '—' }}</div>
-                            </td>
-                            <td class="px-4 py-3 font-medium text-slate-900">{{ $record->employee?->full_name ?? '—' }}</td>
-                            <td class="px-4 py-3 text-slate-600">
-                                <div>{{ $record->employee?->department?->name ?? '—' }}</div>
-                                <div class="text-xs text-slate-400">{{ $record->employee?->designation?->title ?? '—' }}</div>
-                            </td>
-                            <td class="px-4 py-3 font-mono text-slate-700">{{ $record->first_in ? \App\Support\BikramSambat::toNepaliDigits(\App\Support\BikramSambat::formatBsDateTime($record->first_in, true, 'H:i') ?? '') : '—' }}</td>
-                            <td class="px-4 py-3 font-mono text-slate-700">{{ $record->last_out ? \App\Support\BikramSambat::toNepaliDigits(\App\Support\BikramSambat::formatBsDateTime($record->last_out, true, 'H:i') ?? '') : '—' }}</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $record->late_minutes }}m</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $record->early_leave_minutes }}m</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $record->overtime_minutes }}m</td>
-                            <td class="px-4 py-3 font-medium text-slate-800">{{ $record->worked_minutes }}m</td>
-                            <td class="px-4 py-3">
-                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium {{ $badgeClass }}">
-                                    {{ $statusLabel }}
-                                </span>
-                            </td>
-                            <td class="px-4 py-3 text-right">
-                                @can('edit_attendance')
-                                    <a
-                                        href="{{ route('attendance.edit', $record) }}"
-                                        class="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition"
-                                    >
-                                        Edit
-                                    </a>
-                                @else
-                                    <span class="text-xs text-slate-400">—</span>
-                                @endcan
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="11" class="px-6 py-8 text-center text-slate-500">No daily attendance records found for {{ \App\Support\BikramSambat::toNepaliDigits($selectedDateLabel) }}.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+
+        <div class="p-4 sm:p-6">
+            @include('attendance.partials.daily-official-header')
+            @include('attendance.partials.daily-table', ['showActions' => true])
         </div>
     </div>
 @endsection

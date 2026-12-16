@@ -56,6 +56,16 @@
         table.data td,
         table.signatories td { font-family: 'DejaVu Sans', 'NotoSansDevanagari', sans-serif; }
         table.data tr:nth-child(even) td { background: #f8fafc; }
+        table.matrix th { font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; font-size: 6.8px; padding: 3px 2px; text-align: center; text-transform: none; letter-spacing: 0; line-height: 1.15; }
+        table.matrix th.left-col { text-align: left; padding: 3px 4px; font-family: 'DejaVu Sans', 'NotoSansDevanagari', sans-serif; }
+        table.matrix td { font-size: 7px; padding: 2.5px 2px; border: 1px solid #94a3b8; }
+        table.matrix td.left-col { padding: 2.5px 4px; }
+        table.matrix td.cell-present, .badge-present { background: #fef08a !important; color: #713f12 !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
+        table.matrix td.cell-absent, .badge-absent { background: #fee2e2 !important; color: #b91c1c !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
+        table.matrix td.cell-weekly-off, .badge-weekly-off { background: #fecaca !important; color: #991b1b !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
+        table.matrix td.cell-holiday, .badge-holiday { background: #dbeafe !important; color: #1e40af !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
+        .legend-bar { margin-bottom: 8px; padding: 4px 6px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 7.5px; }
+        .legend-item { display: inline-block; margin-right: 10px; padding: 1px 4px; border: 1px solid #cbd5e1; }
         .text-center { text-align: center; }
         .text-right { text-align: right; }
         .name-np { color: #475569; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
@@ -99,57 +109,218 @@
             </tr>
         </table>
 
-        <table class="data">
-            <thead>
-                <tr>
-                    <th>Sanket No.</th>
-                    <th>Device PIN</th>
-                    <th>Full Name (EN)</th>
-                    <th>Full Name (<span class="np">नेपाली</span>)</th>
-                    <th>Post / Designation</th>
-                    <th>Department</th>
-                    <th class="text-center">Present</th>
-                    <th class="text-center">Late</th>
-                    <th class="text-center">Absent</th>
-                    <th class="text-center">Leave</th>
-                    <th class="text-center">Working Days</th>
-                    <th class="text-center">Weekend</th>
-                    <th class="text-center">Holiday</th>
-                    <th class="text-center">Holiday Present</th>
-                    <th class="text-right">Late Mins</th>
-                    <th class="text-right">OT Mins</th>
-                    <th class="text-right">Worked Hours</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse ($rows as $row)
-                    <?php $emp = $row['employee']; ?>
+        @if ($mode === 'monthly' && ! empty($matrixDays))
+            <div class="legend-bar">
+                <strong>Legend (<span class="np">संकेत</span>):</strong>
+                <span class="legend-item badge-present">हा = Present</span>
+                <span class="legend-item badge-absent">अनु = Absent</span>
+                <span class="legend-item badge-weekly-off">सा.बि. = Weekly Off</span>
+                <span class="legend-item badge-holiday">बिदा = Public Holiday</span>
+            </div>
+
+            <table class="data matrix">
+                <thead>
                     <tr>
-                        <td>{{ $u($emp->sanket_number ?? '—') }}</td>
-                        <td>{{ $u($emp->emp_pin) }}</td>
-                        <td>{{ $u($emp->full_name_en ?? $emp->full_name) }}</td>
-                        <td class="name-np">{{ $u($emp->full_name_ne ?? '—') }}</td>
-                        <td>{{ $u($emp->designation?->title ?? '—') }}</td>
-                        <td>{{ $u($emp->department?->name ?? '—') }}</td>
-                        <td class="text-center">{{ $row['present_days'] }}</td>
-                        <td class="text-center">{{ $row['late_days'] }}</td>
-                        <td class="text-center">{{ $row['absent_days'] }}</td>
-                        <td class="text-center">{{ $row['leave_days'] }}</td>
-                        <td class="text-center">{{ $row['working_days'] ?? 0 }}</td>
-                        <td class="text-center">{{ $row['weekend_days'] ?? 0 }}</td>
-                        <td class="text-center">{{ $row['holiday_days'] ?? 0 }}</td>
-                        <td class="text-center">{{ $row['holiday_present_days'] ?? 0 }}</td>
-                        <td class="text-right">{{ $row['total_late_minutes'] }}</td>
-                        <td class="text-right">{{ $row['total_overtime_minutes'] }}</td>
-                        <td class="text-right">{{ $row['total_worked_hours'] }}</td>
+                        <th class="left-col" style="width: 18px;">#</th>
+                        <th class="left-col">Code / PIN</th>
+                        <th class="left-col">Employee Name</th>
+                        <th class="left-col">Designation</th>
+                        @foreach ($matrixDays as $day)
+                            <th style="width: 17px; {{ ! empty($day['is_weekly_off']) ? 'background: #fee2e2; color: #991b1b;' : '' }}">{{ $day['header_label'] }}</th>
+                        @endforeach
+                        <th class="badge-present" style="width: 17px;">हा</th>
+                        <th class="badge-absent" style="width: 17px;">अनु</th>
+                        <th class="badge-weekly-off" style="width: 20px;">सा.बि.</th>
+                        <th class="badge-holiday" style="width: 17px;">बिदा</th>
                     </tr>
-                @empty
+                </thead>
+                <tbody>
+                    @forelse ($rows as $index => $row)
+                        <?php
+                            $emp = $row['employee'];
+                            $dailyCells = $row['daily_cells'] ?? [];
+                            $counts = $row['matrix_counts'] ?? ['present' => 0, 'absent' => 0, 'weekly_off' => 0, 'holiday' => 0];
+                            $empCode = $emp->sanket_number ? $emp->sanket_number.' / '.$emp->emp_pin : $emp->emp_pin;
+                        ?>
+                        <tr>
+                            <td class="left-col text-center">{{ $index + 1 }}</td>
+                            <td class="left-col">{{ $u($empCode) }}</td>
+                            <td class="left-col">
+                                {{ $u($emp->full_name_en ?? $emp->full_name) }}
+                                @if (! empty($emp->full_name_ne))
+                                    <div class="name-np">{{ $u($emp->full_name_ne) }}</div>
+                                @endif
+                            </td>
+                            <td class="left-col">{{ $u($emp->designation?->title ?? '—') }}</td>
+                            @foreach ($matrixDays as $day)
+                                <?php
+                                    $cell = $dailyCells[$day['ad_date']] ?? ['code' => 'अनु', 'type' => 'absent'];
+                                    $cellClass = match ($cell['type']) {
+                                        'present' => 'cell-present',
+                                        'weekly_off' => 'cell-weekly-off',
+                                        'holiday' => 'cell-holiday',
+                                        default => 'cell-absent',
+                                    };
+                                ?>
+                                <td class="text-center {{ $cellClass }}">{{ $cell['code'] }}</td>
+                            @endforeach
+                            <td class="text-center">{{ $counts['present'] }}</td>
+                            <td class="text-center">{{ $counts['absent'] }}</td>
+                            <td class="text-center">{{ $counts['weekly_off'] }}</td>
+                            <td class="text-center">{{ $counts['holiday'] }}</td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="{{ 8 + count($matrixDays) }}" class="text-center">No attendance records found for the selected period.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        @elseif ($mode === 'daily' && isset($dailyAttendances))
+            {{-- Nepali Daily Attendance table for PDF export --}}
+            <table class="data">
+                <thead>
                     <tr>
-                        <td colspan="17" class="text-center">No attendance records found for the selected period.</td>
+                        <th class="text-center" style="width: 6%;">क्र.सं.</th>
+                        <th style="width: 12%;">क.संकेत नं.</th>
+                        <th style="width: 20%;">कर्मचारीको नाम</th>
+                        <th style="width: 16%;">पद</th>
+                        <th class="text-center" style="width: 11%;">मिति (BS)</th>
+                        <th class="text-center" style="width: 9%;">आउने समय</th>
+                        <th class="text-center" style="width: 9%;">आएको समय</th>
+                        <th class="text-center" style="width: 8%;">ढिलो आएको</th>
+                        <th class="text-center" style="width: 9%;">जाने समय</th>
+                        <th class="text-center" style="width: 9%;">गएको समय</th>
+                        <th class="text-center" style="width: 9%;">छिटो गएको</th>
+                        <th class="text-center" style="width: 11%;">अवस्था</th>
                     </tr>
-                @endforelse
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @php
+                        $__statusNepali = [
+                            'Present' => 'उपस्थित',
+                            'Late' => 'ढिलो उपस्थित',
+                            'Leave' => 'बिदा',
+                            'Holiday' => 'बिदा',
+                            'Holiday Present' => 'बिदा',
+                            'Holiday Present (Incomplete)' => 'बिदा',
+                            'Weekend' => 'सा.बि.',
+                            'Absent' => 'अनुपस्थित',
+                        ];
+                        $__badgeClass = [
+                            'Present' => 'badge-present',
+                            'Late' => 'badge-present',
+                            'Leave' => 'badge-holiday',
+                            'Holiday' => 'badge-holiday',
+                            'Holiday Present' => 'badge-holiday',
+                            'Holiday Present (Incomplete)' => 'badge-holiday',
+                            'Weekend' => 'badge-weekly-off',
+                            'Absent' => 'badge-absent',
+                        ];
+                    @endphp
+                    @forelse ($dailyAttendances as $index => $record)
+                        @php
+                            $emp = $record->employee;
+                            $shift = $emp?->shift;
+                            $recordBsDate = $record->attendance_date
+                                ? (\App\Support\BikramSambat::toBsString($record->attendance_date) ?? $bsDate)
+                                : $bsDate;
+                            $expectedIn = $shift?->start_time ? substr($shift->start_time, 0, 5) : '—';
+                            $expectedOut = $shift?->end_time ? substr($shift->end_time, 0, 5) : '—';
+                            $actualIn = $record->first_in ? $record->first_in->format('H:i') : '—';
+                            $actualOut = $record->last_out ? $record->last_out->format('H:i') : '—';
+                            $statusValue = $record->status->value;
+                            $nepaliStatus = $__statusNepali[$statusValue] ?? 'अनुपस्थित';
+                            $badge = $__badgeClass[$statusValue] ?? 'badge-absent';
+                            $late = $record->late_minutes > 0 ? $record->late_minutes.' मिनेट' : '—';
+                            $early = $record->early_leave_minutes > 0 ? $record->early_leave_minutes.' मिनेट' : '—';
+                            if (in_array($record->status, [
+                                \App\Enums\AttendanceStatus::Holiday,
+                                \App\Enums\AttendanceStatus::HolidayPresent,
+                                \App\Enums\AttendanceStatus::HolidayPresentIncomplete,
+                            ], true) && isset($holidayTitles[$record->employee_id])) {
+                                $nepaliStatus .= ' — '.$holidayTitles[$record->employee_id];
+                            }
+                        @endphp
+                        <tr>
+                            <td class="text-center">{{ $u($index + 1) }}</td>
+                            <td>{{ $u($emp->emp_pin ?? '—') }}</td>
+                            <td>
+                                {{ $u($emp->full_name_en ?? $emp->full_name ?? '—') }}
+                                @if (! empty($emp->full_name_ne))
+                                    <div class="name-np">{{ $u($emp->full_name_ne) }}</div>
+                                @endif
+                            </td>
+                            <td>{{ $u($emp->designation?->title ?? '—') }}</td>
+                            <td class="text-center">{{ $u($recordBsDate) }}</td>
+                            <td class="text-center">{{ $u($expectedIn) }}</td>
+                            <td class="text-center">{{ $u($actualIn) }}</td>
+                            <td class="text-center">{{ $u($late) }}</td>
+                            <td class="text-center">{{ $u($expectedOut) }}</td>
+                            <td class="text-center">{{ $u($actualOut) }}</td>
+                            <td class="text-center">{{ $u($early) }}</td>
+                            <td class="text-center"><span class="{{ $badge }} np">{{ $u($nepaliStatus) }}</span></td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="12" class="text-center">No attendance records found for {{ $u($selectedDateLabel ?? $bsDate) }}.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        @else
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Sanket No.</th>
+                        <th>Device PIN</th>
+                        <th>Full Name (EN)</th>
+                        <th>Full Name (<span class="np">नेपाली</span>)</th>
+                        <th>Post / Designation</th>
+                        <th>Department</th>
+                        <th class="text-center">Present</th>
+                        <th class="text-center">Late</th>
+                        <th class="text-center">Absent</th>
+                        <th class="text-center">Leave</th>
+                        <th class="text-center">Working Days</th>
+                        <th class="text-center">Weekend</th>
+                        <th class="text-center">Holiday</th>
+                        <th class="text-center">Holiday Present</th>
+                        <th class="text-right">Late Mins</th>
+                        <th class="text-right">OT Mins</th>
+                        <th class="text-right">Worked Hours</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($rows as $row)
+                        <?php $emp = $row['employee']; ?>
+                        <tr>
+                            <td>{{ $u($emp->sanket_number ?? '—') }}</td>
+                            <td>{{ $u($emp->emp_pin) }}</td>
+                            <td>{{ $u($emp->full_name_en ?? $emp->full_name) }}</td>
+                            <td class="name-np">{{ $u($emp->full_name_ne ?? '—') }}</td>
+                            <td>{{ $u($emp->designation?->title ?? '—') }}</td>
+                            <td>{{ $u($emp->department?->name ?? '—') }}</td>
+                            <td class="text-center">{{ $row['present_days'] }}</td>
+                            <td class="text-center">{{ $row['late_days'] }}</td>
+                            <td class="text-center">{{ $row['absent_days'] }}</td>
+                            <td class="text-center">{{ $row['leave_days'] }}</td>
+                            <td class="text-center">{{ $row['working_days'] ?? 0 }}</td>
+                            <td class="text-center">{{ $row['weekend_days'] ?? 0 }}</td>
+                            <td class="text-center">{{ $row['holiday_days'] ?? 0 }}</td>
+                            <td class="text-center">{{ $row['holiday_present_days'] ?? 0 }}</td>
+                            <td class="text-right">{{ $row['total_late_minutes'] }}</td>
+                            <td class="text-right">{{ $row['total_overtime_minutes'] }}</td>
+                            <td class="text-right">{{ $row['total_worked_hours'] }}</td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="17" class="text-center">No attendance records found for the selected period.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        @endif
 
         <table class="signatories">
             <tr>

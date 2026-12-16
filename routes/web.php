@@ -38,6 +38,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/employees/{employee}/toggle-status', [EmployeeController::class, 'toggleStatus'])->name('employees.toggle-status');
 
     Route::get('/attendance/daily', [AttendanceController::class, 'daily'])->name('attendance.daily');
+    Route::get('/attendance/daily/print', [AttendanceController::class, 'dailyPrint'])->name('attendance.daily.print');
     Route::get('/attendance/export', [AttendanceController::class, 'exportCsv'])->name('attendance.export');
     Route::get('/attendance/edit/{dailyAttendance}', [AttendanceController::class, 'edit'])->name('attendance.edit');
     Route::put('/attendance/{dailyAttendance}', [AttendanceController::class, 'update'])->name('attendance.update');

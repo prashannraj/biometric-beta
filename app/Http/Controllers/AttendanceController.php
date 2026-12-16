@@ -9,6 +9,7 @@ use App\Models\DailyAttendance;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\MonthlyAttendanceSummary;
+use App\Models\OfficeSetting;
 use App\Models\Shift;
 use App\Services\AttendanceCalculatorService;
 use App\Support\BikramSambat;
@@ -32,29 +33,104 @@ class AttendanceController extends Controller
      */
     public function daily(Request $request): View
     {
+        return view('attendance.daily', $this->buildDailyReportData($request));
+    }
+
+    /**
+     * Display the official printable daily attendance report view.
+     */
+    public function dailyPrint(Request $request): View
+    {
+        return view('attendance.daily-print', $this->buildDailyReportData($request));
+    }
+
+    /**
+     * Build shared view data for the daily attendance report and print views.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildDailyReportData(Request $request): array
+    {
         $selectedDate = $this->resolveSelectedDate($request);
         $this->attendanceCalculator->recalculateForDate($selectedDate);
         $search = trim((string) $request->query('search', ''));
         $departmentId = $request->query('department_id');
         $statusFilter = trim((string) $request->query('status', ''));
 
+        $dailyAttendances = $this->filteredDailyAttendances(
+            $selectedDate,
+            $search,
+            is_numeric($departmentId) ? (int) $departmentId : null,
+            $statusFilter,
+            orderByFirstIn: true,
+        );
+
+        $departments = Department::query()->orderBy('name')->get();
+        $selectedDepartmentId = is_numeric($departmentId) ? (int) $departmentId : null;
+        $selectedDepartmentName = $selectedDepartmentId !== null
+            ? $departments->firstWhere('id', $selectedDepartmentId)?->name
+            : null;
+        $selectedBs = BikramSambat::fromAd($selectedDate);
+        $bsDate = BikramSambat::toBsString($selectedDate);
+
+        return [
+            'office' => OfficeSetting::current(),
+            'dailyAttendances' => $dailyAttendances,
+            'holidayTitles' => $this->attendanceCalculator->holidayTitlesForDate(
+                $selectedDate,
+                $dailyAttendances->pluck('employee')->filter()->values(),
+            ),
+            'departments' => $departments,
+            'statuses' => AttendanceStatus::cases(),
+            'selectedDate' => $selectedDate,
+            'selectedDateLabel' => BikramSambat::formatAdToBs($selectedDate, true) ?? $selectedDate,
+            'bsDate' => $bsDate,
+            'bsDateNepali' => BikramSambat::toNepaliDigits($bsDate ?? $selectedDate),
+            'bsYear' => $selectedBs['year'] ?? null,
+            'bsMonth' => $selectedBs['month'] ?? null,
+            'bsDay' => $selectedBs['day'] ?? null,
+            'search' => $search,
+            'selectedDepartmentId' => $selectedDepartmentId,
+            'selectedDepartmentName' => $selectedDepartmentName,
+            'selectedStatus' => $statusFilter,
+        ];
+    }
+
+    /**
+     * Query daily attendance records for a date with optional search, department, and status filters.
+     *
+     * @return Collection<int, DailyAttendance>
+     */
+    private function filteredDailyAttendances(
+        string $selectedDate,
+        string $search,
+        ?int $departmentId,
+        string $statusFilter,
+        bool $orderByFirstIn = false,
+    ): Collection {
         $query = DailyAttendance::query()
             ->with(['employee.department', 'employee.designation', 'employee.shift'])
-            ->whereDate('attendance_date', $selectedDate)
-            ->orderBy('first_in')
-            ->orderBy('employee_id');
+            ->whereDate('attendance_date', $selectedDate);
+
+        if ($orderByFirstIn) {
+            $query->orderBy('first_in');
+        }
+
+        $query->orderBy('employee_id');
 
         if ($search !== '') {
             $query->whereHas('employee', static function ($employeeQuery) use ($search): void {
                 $employeeQuery->where('full_name', 'like', "%{$search}%")
+                    ->orWhere('full_name_en', 'like', "%{$search}%")
+                    ->orWhere('full_name_ne', 'like', "%{$search}%")
                     ->orWhere('emp_pin', 'like', "%{$search}%")
                     ->orWhere('sanket_number', 'like', "%{$search}%");
             });
         }
 
-        if (is_numeric($departmentId)) {
+        if ($departmentId !== null) {
             $query->whereHas('employee', static function ($employeeQuery) use ($departmentId): void {
-                $employeeQuery->where('department_id', (int) $departmentId);
+                $employeeQuery->where('department_id', $departmentId);
             });
         }
 
@@ -62,27 +138,7 @@ class AttendanceController extends Controller
             $query->where('status', $statusFilter);
         }
 
-        $selectedBs = BikramSambat::fromAd($selectedDate);
-        $dailyAttendances = $query->get();
-
-        return view('attendance.daily', [
-            'dailyAttendances' => $dailyAttendances,
-            'holidayTitles' => $this->attendanceCalculator->holidayTitlesForDate(
-                $selectedDate,
-                $dailyAttendances->pluck('employee')->filter()->values(),
-            ),
-            'departments' => Department::query()->orderBy('name')->get(),
-            'statuses' => AttendanceStatus::cases(),
-            'selectedDate' => $selectedDate,
-            'selectedDateLabel' => BikramSambat::formatAdToBs($selectedDate, true) ?? $selectedDate,
-            'bsDate' => BikramSambat::toBsString($selectedDate),
-            'bsYear' => $selectedBs['year'] ?? null,
-            'bsMonth' => $selectedBs['month'] ?? null,
-            'bsDay' => $selectedBs['day'] ?? null,
-            'search' => $search,
-            'selectedDepartmentId' => is_numeric($departmentId) ? (int) $departmentId : null,
-            'selectedStatus' => $statusFilter,
-        ]);
+        return $query->get();
     }
 
     /**
@@ -97,11 +153,17 @@ class AttendanceController extends Controller
         $selectedDate = $this->resolveSelectedDate($request);
         $this->attendanceCalculator->recalculateForDate($selectedDate);
 
-        $records = DailyAttendance::query()
-            ->with(['employee.department', 'employee.designation', 'employee.shift'])
-            ->whereDate('attendance_date', $selectedDate)
-            ->orderBy('employee_id')
-            ->get();
+        $search = trim((string) $request->query('search', ''));
+        $departmentId = $request->query('department_id');
+        $statusFilter = trim((string) $request->query('status', ''));
+
+        $records = $this->filteredDailyAttendances(
+            $selectedDate,
+            $search,
+            is_numeric($departmentId) ? (int) $departmentId : null,
+            $statusFilter,
+            orderByFirstIn: false,
+        );
 
         $bsDate = BikramSambat::toBsString($selectedDate) ?? $selectedDate;
         $periodLabel = BikramSambat::formatAdToBs($selectedDate) ?? $selectedDate;

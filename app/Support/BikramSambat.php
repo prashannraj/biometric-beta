@@ -41,6 +41,11 @@ final class BikramSambat
     /** Alias for callers using Devanagari terminology. */
     public const MONTH_NAMES_NEPALI = self::MONTHS_NE;
 
+    /** Short Nepali weekday names indexed by Carbon dayOfWeek (0 = Sunday .. 6 = Saturday). */
+    public const WEEKDAYS_SHORT_NE = [
+        'आइत', 'सोम', 'मंगल', 'बुध', 'बिहि', 'शुक्र', 'शनि',
+    ];
+
     /** ASCII digit => Devanagari (Nepali) digit map. */
     private const NEPALI_DIGITS = [
         '0' => '०', '1' => '१', '2' => '२', '3' => '३', '4' => '४',
@@ -346,6 +351,14 @@ final class BikramSambat
     public static function toNepaliDigits(string|int|null $value): string
     {
         return strtr((string) $value, self::NEPALI_DIGITS);
+    }
+
+    /**
+     * Return the short Nepali weekday name for Carbon's dayOfWeek (0 = Sunday .. 6 = Saturday).
+     */
+    public static function nepaliWeekdayShort(int $dayOfWeek): string
+    {
+        return self::WEEKDAYS_SHORT_NE[$dayOfWeek] ?? '';
     }
 
     /**

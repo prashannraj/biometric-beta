@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\AttendanceStatus;
+use App\Models\AttendanceLog;
 use App\Models\DailyAttendance;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\MonthlyAttendanceSummary;
 use App\Models\OfficeSetting;
+use App\Services\AttendanceCalculatorService;
 use App\Services\AttendanceCalendarService;
 use App\Support\BikramSambat;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -22,6 +24,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class ReportController extends Controller
 {
     public function __construct(
+        private readonly AttendanceCalculatorService $attendanceCalculator,
         private readonly AttendanceCalendarService $attendanceCalendar,
     ) {}
 
@@ -30,35 +33,34 @@ class ReportController extends Controller
         $mode = $this->resolveMode($request);
         $departmentId = $this->resolveDepartmentId($request);
         $search = trim((string) $request->query('search', ''));
+        $statusFilter = trim((string) $request->query('status', ''));
         $preparedById = $request->query('prepared_by_id');
         $approvedById = $request->query('approved_by_id');
 
         $range = $this->resolveRange($request, $mode);
-        $rows = $this->buildRows($range['start'], $range['end'], $departmentId, $search, $this->monthlySummaryPeriod($range));
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
+        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
+        $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
+        $rows = $this->buildRows(
+            $range['start'],
+            $range['end'],
+            $departmentId,
+            $search,
+            $this->monthlySummaryPeriod($range),
+            $mode === 'monthly' ? $matrixDays : null,
+        );
 
         $employees = Employee::query()->active()->orderBy('emp_pin')->get();
+        $departments = Department::query()->orderBy('name')->get();
+        $selectedDepartmentName = $departmentId !== null
+            ? $departments->firstWhere('id', $departmentId)?->name
+            : null;
 
         $startBs = BikramSambat::fromAd($range['start']) ?? ['year' => null, 'month' => null, 'day' => null];
         $endBs = BikramSambat::fromAd($range['end']) ?? $startBs;
+        $bsParams = $this->buildBsParams($startBs, $endBs);
 
-        // BS date parts share the same param names used by the filters and export/print links,
-        // so every mode can be reproduced from a single set of query parameters.
-        $bsParams = array_filter([
-            'bs' => isset($startBs['year'], $startBs['month'], $startBs['day'])
-                ? sprintf('%04d-%02d-%02d', $startBs['year'], $startBs['month'], $startBs['day'])
-                : null,
-            'bs_year' => $startBs['year'],
-            'bs_month' => $startBs['month'],
-            'bs_day' => $startBs['day'],
-            'bs_start_year' => $startBs['year'],
-            'bs_start_month' => $startBs['month'],
-            'bs_start_day' => $startBs['day'],
-            'bs_end_year' => $endBs['year'],
-            'bs_end_month' => $endBs['month'],
-            'bs_end_day' => $endBs['day'],
-        ], static fn ($value): bool => $value !== null && $value !== '');
-
-        return view('reports.index', [
+        return view('reports.index', array_merge([
             'mode' => $mode,
             'label' => $range['label'],
             'start' => $range['start'],
@@ -70,13 +72,17 @@ class ReportController extends Controller
             'bsStart' => $startBs,
             'bsEnd' => $endBs,
             'selectedDepartmentId' => $departmentId,
+            'selectedDepartmentName' => $selectedDepartmentName,
             'search' => $search,
             'preparedById' => $preparedById,
             'approvedById' => $approvedById,
-            'departments' => Department::query()->orderBy('name')->get(),
+            'departments' => $departments,
             'employees' => $employees,
+            'office' => OfficeSetting::current(),
             'rows' => $rows,
-        ]);
+            'matrixDays' => $matrixDays,
+            'monthHolidays' => $monthHolidays,
+        ], $dailyData));
     }
 
     public function print(Request $request): View
@@ -84,29 +90,54 @@ class ReportController extends Controller
         $mode = $this->resolveMode($request);
         $departmentId = $this->resolveDepartmentId($request);
         $search = trim((string) $request->query('search', ''));
+        $statusFilter = trim((string) $request->query('status', ''));
         $preparedById = $request->query('prepared_by_id');
         $approvedById = $request->query('approved_by_id');
 
         $range = $this->resolveRange($request, $mode);
-        $rows = $this->buildRows($range['start'], $range['end'], $departmentId, $search, $this->monthlySummaryPeriod($range));
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
+        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
+        $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
+        $rows = $this->buildRows(
+            $range['start'],
+            $range['end'],
+            $departmentId,
+            $search,
+            $this->monthlySummaryPeriod($range),
+            $mode === 'monthly' ? $matrixDays : null,
+        );
 
         $preparedBy = $preparedById ? Employee::query()->find($preparedById) : null;
         $approvedBy = $approvedById ? Employee::query()->find($approvedById) : null;
         $office = OfficeSetting::current();
+        $departments = Department::query()->orderBy('name')->get();
+        $selectedDepartmentName = $departmentId !== null
+            ? $departments->firstWhere('id', $departmentId)?->name
+            : null;
 
-        return view('reports.print', [
+        $startBs = BikramSambat::fromAd($range['start']) ?? ['year' => null, 'month' => null, 'day' => null];
+        $endBs = BikramSambat::fromAd($range['end']) ?? $startBs;
+        $bsParams = $this->buildBsParams($startBs, $endBs);
+
+        return view('reports.print', array_merge([
             'mode' => $mode,
             'label' => $range['label'],
             'start' => $range['start'],
             'end' => $range['end'],
+            'bsParams' => $bsParams,
             'selectedDepartmentId' => $departmentId,
+            'selectedDepartmentName' => $selectedDepartmentName,
             'search' => $search,
+            'preparedById' => $preparedById,
+            'approvedById' => $approvedById,
             'preparedBy' => $preparedBy,
             'approvedBy' => $approvedBy,
             'office' => $office,
-            'departments' => Department::query()->orderBy('name')->get(),
+            'departments' => $departments,
             'rows' => $rows,
-        ]);
+            'matrixDays' => $matrixDays,
+            'monthHolidays' => $monthHolidays,
+        ], $dailyData));
     }
 
     public function exportPdf(Request $request): Response
@@ -114,33 +145,50 @@ class ReportController extends Controller
         $mode = $this->resolveMode($request);
         $departmentId = $this->resolveDepartmentId($request);
         $search = trim((string) $request->query('search', ''));
+        $statusFilter = trim((string) $request->query('status', ''));
         $preparedById = $request->query('prepared_by_id');
         $approvedById = $request->query('approved_by_id');
 
         $range = $this->resolveRange($request, $mode);
-        $rows = $this->buildRows($range['start'], $range['end'], $departmentId, $search, $this->monthlySummaryPeriod($range));
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
+        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
+        $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
+        $rows = $this->buildRows(
+            $range['start'],
+            $range['end'],
+            $departmentId,
+            $search,
+            $this->monthlySummaryPeriod($range),
+            $mode === 'monthly' ? $matrixDays : null,
+        );
 
         $preparedBy = $preparedById ? Employee::query()->find($preparedById) : null;
         $approvedBy = $approvedById ? Employee::query()->find($approvedById) : null;
         $office = OfficeSetting::current();
+        $selectedDepartmentName = $departmentId !== null
+            ? Department::query()->find($departmentId)?->name
+            : null;
 
         $fontDir = storage_path('fonts');
         if (! is_dir($fontDir)) {
             mkdir($fontDir, 0o755, true);
         }
 
-        $pdf = Pdf::loadView('reports.pdf', [
+        $pdf = Pdf::loadView('reports.pdf', array_merge([
             'mode' => $mode,
             'label' => $range['label'],
             'start' => $range['start'],
             'end' => $range['end'],
             'selectedDepartmentId' => $departmentId,
+            'selectedDepartmentName' => $selectedDepartmentName,
             'search' => $search,
             'preparedBy' => $preparedBy,
             'approvedBy' => $approvedBy,
             'office' => $office,
             'rows' => $rows,
-        ])
+            'matrixDays' => $matrixDays,
+            'monthHolidays' => $monthHolidays,
+        ], $dailyData))
             ->setPaper('a4', 'landscape')
             ->setOption('fontDir', $fontDir)
             ->setOption('fontCache', $fontDir)
@@ -164,12 +212,25 @@ class ReportController extends Controller
         $search = trim((string) $request->query('search', ''));
 
         $range = $this->resolveRange($request, $mode);
-        $rows = $this->buildRows($range['start'], $range['end'], $departmentId, $search, $this->monthlySummaryPeriod($range));
+
+        if ($mode === 'daily') {
+            $this->attendanceCalculator->recalculateForDate($range['start']);
+        }
+
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
+        $rows = $this->buildRows(
+            $range['start'],
+            $range['end'],
+            $departmentId,
+            $search,
+            $this->monthlySummaryPeriod($range),
+            $mode === 'monthly' ? $matrixDays : null,
+        );
 
         $filename = 'attendance-report-'.(BikramSambat::toBsString($range['start']) ?? $range['start'])
             .'-to-'.(BikramSambat::toBsString($range['end']) ?? $range['end']).'.csv';
 
-        return response()->streamDownload(function () use ($rows, $range): void {
+        return response()->streamDownload(function () use ($rows, $range, $matrixDays): void {
             $handle = fopen('php://output', 'w');
             if ($handle === false) {
                 return;
@@ -182,7 +243,7 @@ class ReportController extends Controller
             fputcsv($handle, ['Period', $range['label']]);
             fputcsv($handle, []);
 
-            fputcsv($handle, [
+            $headers = [
                 'Sanket No.',
                 'Device PIN',
                 'Full Name (EN)',
@@ -200,12 +261,18 @@ class ReportController extends Controller
                 'Total Late Mins',
                 'Total OT Mins',
                 'Total Worked Hours',
-            ]);
+            ];
+
+            foreach ($matrixDays as $day) {
+                $headers[] = $day['header_label'];
+            }
+
+            fputcsv($handle, $headers);
 
             foreach ($rows as $row) {
                 $employee = $row['employee'];
 
-                fputcsv($handle, [
+                $csvRow = [
                     $this->utf8($employee->sanket_number ?? ''),
                     $this->utf8($employee->emp_pin),
                     $this->utf8($employee->full_name_en ?? $employee->full_name),
@@ -223,7 +290,16 @@ class ReportController extends Controller
                     $row['total_late_minutes'],
                     $row['total_overtime_minutes'],
                     $row['total_worked_hours'],
-                ]);
+                ];
+
+                if ($matrixDays !== []) {
+                    $dailyCells = $row['daily_cells'] ?? [];
+                    foreach ($matrixDays as $day) {
+                        $csvRow[] = $this->utf8($dailyCells[$day['ad_date']]['code'] ?? '');
+                    }
+                }
+
+                fputcsv($handle, $csvRow);
             }
 
             fclose($handle);
@@ -265,10 +341,203 @@ class ReportController extends Controller
     }
 
     /**
+     * @param  array{year: int|null, month: int|null, day: int|null}  $startBs
+     * @param  array{year: int|null, month: int|null, day: int|null}  $endBs
+     * @return array<string, mixed>
+     */
+    private function buildBsParams(array $startBs, array $endBs): array
+    {
+        // BS date parts share the same param names used by the filters and export/print links,
+        // so every mode can be reproduced from a single set of query parameters.
+        return array_filter([
+            'bs' => isset($startBs['year'], $startBs['month'], $startBs['day'])
+                ? sprintf('%04d-%02d-%02d', $startBs['year'], $startBs['month'], $startBs['day'])
+                : null,
+            'bs_year' => $startBs['year'],
+            'bs_month' => $startBs['month'],
+            'bs_day' => $startBs['day'],
+            'bs_start_year' => $startBs['year'],
+            'bs_start_month' => $startBs['month'],
+            'bs_start_day' => $startBs['day'],
+            'bs_end_year' => $endBs['year'],
+            'bs_end_month' => $endBs['month'],
+            'bs_end_day' => $endBs['day'],
+        ], static fn ($value): bool => $value !== null && $value !== '');
+    }
+
+    /**
+     * Build ordered BS day descriptors for a monthly attendance matrix.
+     *
+     * @param  array{start: string, end: string, label: string, bs_year?: int, bs_month?: int}  $range
+     * @return list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool, is_weekly_off: bool}>
+     */
+    private function buildMonthlyMatrixDays(array $range): array
+    {
+        $days = [];
+        $office = OfficeSetting::current();
+        $saturdayOff = (bool) ($office->saturday_off ?? true);
+        $sundayOff = (bool) ($office->sunday_off ?? false);
+
+        if (isset($range['bs_year'], $range['bs_month'])) {
+            $bsYear = (int) $range['bs_year'];
+            $bsMonth = (int) $range['bs_month'];
+            $daysInMonth = BikramSambat::daysInMonth($bsYear, $bsMonth);
+
+            for ($day = 1; $day <= $daysInMonth; $day++) {
+                $adDate = BikramSambat::toAd($bsYear, $bsMonth, $day);
+                if ($adDate === null) {
+                    continue;
+                }
+
+                $nepaliDay = BikramSambat::toNepaliDigits($day);
+                $weekdayNe = BikramSambat::nepaliWeekdayShort($adDate->dayOfWeek);
+
+                $days[] = [
+                    'bs_day' => $day,
+                    'nepali_day' => $nepaliDay,
+                    'weekday_ne' => $weekdayNe,
+                    'header_label' => $nepaliDay.' '.$weekdayNe,
+                    'ad_date' => $adDate->toDateString(),
+                    'is_saturday' => $adDate->isSaturday(),
+                    'is_sunday' => $adDate->isSunday(),
+                    'is_weekly_off' => ($saturdayOff && $adDate->isSaturday()) || ($sundayOff && $adDate->isSunday()),
+                ];
+            }
+
+            return $days;
+        }
+
+        $cursor = CarbonImmutable::parse($range['start'])->startOfDay();
+        $lastDate = CarbonImmutable::parse($range['end'])->startOfDay();
+
+        while ($cursor->lessThanOrEqualTo($lastDate)) {
+            $bs = BikramSambat::fromAd($cursor);
+            $dayNumber = $bs['day'] ?? (int) $cursor->format('j');
+            $nepaliDay = BikramSambat::toNepaliDigits($dayNumber);
+            $weekdayNe = BikramSambat::nepaliWeekdayShort($cursor->dayOfWeek);
+
+            $days[] = [
+                'bs_day' => $dayNumber,
+                'nepali_day' => $nepaliDay,
+                'weekday_ne' => $weekdayNe,
+                'header_label' => $nepaliDay.' '.$weekdayNe,
+                'ad_date' => $cursor->toDateString(),
+                'is_saturday' => $cursor->isSaturday(),
+                'is_sunday' => $cursor->isSunday(),
+                'is_weekly_off' => ($saturdayOff && $cursor->isSaturday()) || ($sundayOff && $cursor->isSunday()),
+            ];
+
+            $cursor = $cursor->addDay();
+        }
+
+        return $days;
+    }
+
+    /**
+     * Collect active public holidays occurring within the monthly matrix for display in the legend area.
+     *
+     * @param  list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool}>  $matrixDays
+     * @return list<array{date_label: string, title: string, type_label: string}>
+     */
+    private function buildMonthHolidaysSummary(array $matrixDays, string $start, string $end): array
+    {
+        if ($matrixDays === []) {
+            return [];
+        }
+
+        $daysByAdDate = [];
+        foreach ($matrixDays as $day) {
+            $daysByAdDate[$day['ad_date']] = $day;
+        }
+
+        $holidaysByDate = $this->attendanceCalendar->activeHolidaysByDate($start, $end);
+        $summary = [];
+
+        foreach ($holidaysByDate as $adDate => $holidays) {
+            $day = $daysByAdDate[$adDate] ?? null;
+            if ($day === null) {
+                continue;
+            }
+
+            foreach ($holidays as $holiday) {
+                $summary[] = [
+                    'date_label' => $day['header_label'],
+                    'title' => $holiday->title,
+                    'type_label' => $holiday->getHolidayTypeDisplay(),
+                ];
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
+     * Build daily attendance rows and holiday titles when viewing a single-day report.
+     *
+     * @return array{dailyAttendances: \Illuminate\Support\Collection<int, DailyAttendance>, holidayTitles: array<int, string>, bsDate: string, selectedDate: string, selectedDateLabel: string, selectedStatus: string}
+     */
+    private function buildDailyReportRecords(string $date, ?int $departmentId, string $search, string $statusFilter = ''): array
+    {
+        // Recalculate daily attendance so the same records exist as the Daily
+        // Attendance menu (weekend/holiday/leave/absent rows are materialized
+        // here instead of only rows that already happened to be persisted).
+        $this->attendanceCalculator->recalculateForDate($date);
+
+        $query = DailyAttendance::query()
+            ->with(['employee.department', 'employee.designation', 'employee.shift'])
+            ->whereDate('attendance_date', $date)
+            ->orderBy('first_in')
+            ->orderBy('employee_id');
+
+        if ($departmentId !== null) {
+            $query->whereHas('employee', static function ($employeeQuery) use ($departmentId): void {
+                $employeeQuery->where('department_id', $departmentId);
+            });
+        }
+
+        if ($search !== '') {
+            $query->whereHas('employee', static function ($employeeQuery) use ($search): void {
+                $employeeQuery->where('full_name', 'like', "%{$search}%")
+                    ->orWhere('full_name_en', 'like', "%{$search}%")
+                    ->orWhere('full_name_ne', 'like', "%{$search}%")
+                    ->orWhere('emp_pin', 'like', "%{$search}%")
+                    ->orWhere('sanket_number', 'like', "%{$search}%");
+            });
+        }
+
+        if ($statusFilter !== '' && AttendanceStatus::tryFrom($statusFilter) !== null) {
+            $query->where('status', $statusFilter);
+        }
+
+        $dailyAttendances = $query->get();
+        $holidaysByDate = $this->attendanceCalendar->activeHolidaysByDate($date, $date);
+        $holidayTitles = [];
+
+        foreach ($dailyAttendances as $record) {
+            if ($record->employee !== null) {
+                $title = $this->attendanceCalendar->holidayTitleFor($record->employee, $date, $holidaysByDate);
+                if ($title !== null) {
+                    $holidayTitles[$record->employee_id] = $title;
+                }
+            }
+        }
+
+        return [
+            'dailyAttendances' => $dailyAttendances,
+            'holidayTitles' => $holidayTitles,
+            'bsDate' => BikramSambat::toBsString($date) ?? $date,
+            'selectedDate' => $date,
+            'selectedDateLabel' => BikramSambat::formatAdToBs($date, true) ?? $date,
+            'selectedStatus' => $statusFilter,
+        ];
+    }
+
+    /**
      * @param  array{year: int, month: int}|null  $bsPeriod
+     * @param  list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool}>|null  $matrixDays
      * @return list<array<string, mixed>>
      */
-    private function buildRows(string $start, string $end, ?int $departmentId, string $search, ?array $bsPeriod = null): array
+    private function buildRows(string $start, string $end, ?int $departmentId, string $search, ?array $bsPeriod = null, ?array $matrixDays = null): array
     {
         $employeesQuery = Employee::query()
             ->active()
@@ -297,7 +566,26 @@ class ReportController extends Controller
             ->get()
             ->groupBy('employee_id');
         $holidaysByDate = $this->attendanceCalendar->activeHolidaysByDate($start, $end);
-        $saturdayOff = (bool) (OfficeSetting::current()->saturday_off ?? true);
+        $office = OfficeSetting::current();
+        $saturdayOff = (bool) ($office->saturday_off ?? true);
+        $sundayOff = (bool) ($office->sunday_off ?? false);
+
+        $punchedDatesByPin = [];
+        if ($matrixDays !== null && $employees->isNotEmpty()) {
+            $logs = AttendanceLog::query()
+                ->whereIn('emp_pin', $employees->pluck('emp_pin')->all())
+                ->whereDate('punch_time', '>=', $start)
+                ->whereDate('punch_time', '<=', $end)
+                ->selectRaw('emp_pin, DATE(punch_time) as punch_date')
+                ->distinct()
+                ->get();
+
+            foreach ($logs as $log) {
+                if ($log->punch_date !== null && $log->punch_date !== '') {
+                    $punchedDatesByPin[$log->emp_pin][(string) $log->punch_date] = true;
+                }
+            }
+        }
 
         $monthlySummariesByEmployee = collect();
         if ($bsPeriod !== null) {
@@ -314,10 +602,16 @@ class ReportController extends Controller
             $monthlySummariesByEmployee,
             $holidaysByDate,
             $saturdayOff,
+            $sundayOff,
+            $punchedDatesByPin,
+            $matrixDays,
             $start,
             $end,
         ): array {
             $records = $attendancesByEmployee->get($employee->id, collect());
+            $recordsByDate = $records->keyBy(
+                static fn (DailyAttendance $record): string => $record->attendance_date->toDateString(),
+            );
             $monthlySummary = $monthlySummariesByEmployee->get($employee->id);
             $calendarCounts = $this->attendanceCalendar->countPeriod(
                 $employee,
@@ -353,6 +647,74 @@ class ReportController extends Controller
                 $totalWorkedMinutes = (int) $records->sum('worked_minutes');
             }
 
+            $dailyCells = [];
+            $matrixCounts = [
+                'present' => 0,
+                'absent' => 0,
+                'weekly_off' => 0,
+                'holiday' => 0,
+            ];
+
+            if ($matrixDays !== null) {
+                foreach ($matrixDays as $day) {
+                    $adDate = $day['ad_date'];
+                    $holidayTitle = $this->attendanceCalendar->holidayTitleFor($employee, $adDate, $holidaysByDate);
+
+                    if ($holidayTitle !== null) {
+                        $dailyCells[$adDate] = [
+                            'code' => 'बिदा',
+                            'type' => 'holiday',
+                            'title' => $holidayTitle,
+                        ];
+                        $matrixCounts['holiday']++;
+
+                        continue;
+                    }
+
+                    $isWeeklyOff = ($saturdayOff && $day['is_saturday']) || ($sundayOff && $day['is_sunday']);
+
+                    if ($isWeeklyOff) {
+                        $dailyCells[$adDate] = [
+                            'code' => 'सा.बि.',
+                            'type' => 'weekly_off',
+                            'title' => 'Weekly Off (साप्ताहिक बिदा)',
+                        ];
+                        $matrixCounts['weekly_off']++;
+
+                        continue;
+                    }
+
+                    $dailyRecord = $recordsByDate->get($adDate);
+                    $hasAttendanceOrPunch = isset($punchedDatesByPin[$employee->emp_pin][$adDate])
+                        || ($dailyRecord !== null && (
+                            $dailyRecord->first_in !== null
+                            || $dailyRecord->last_out !== null
+                            || in_array($dailyRecord->status, [
+                                AttendanceStatus::Present,
+                                AttendanceStatus::Late,
+                                AttendanceStatus::HolidayPresent,
+                                AttendanceStatus::HolidayPresentIncomplete,
+                            ], true)
+                        ));
+
+                    if ($hasAttendanceOrPunch) {
+                        $dailyCells[$adDate] = [
+                            'code' => 'हा',
+                            'type' => 'present',
+                            'title' => 'Present (हाजिर)',
+                        ];
+                        $matrixCounts['present']++;
+                    } else {
+                        $dailyCells[$adDate] = [
+                            'code' => 'अनु',
+                            'type' => 'absent',
+                            'title' => 'Absent (अनुपस्थित)',
+                        ];
+                        $matrixCounts['absent']++;
+                    }
+                }
+            }
+
             return [
                 'employee' => $employee,
                 'present_days' => $presentDays,
@@ -367,6 +729,8 @@ class ReportController extends Controller
                 'total_overtime_minutes' => $totalOvertimeMinutes,
                 'total_worked_minutes' => $totalWorkedMinutes,
                 'total_worked_hours' => sprintf('%02d:%02d', intdiv($totalWorkedMinutes, 60), $totalWorkedMinutes % 60),
+                'daily_cells' => $dailyCells,
+                'matrix_counts' => $matrixCounts,
             ];
         })->values()->all();
     }

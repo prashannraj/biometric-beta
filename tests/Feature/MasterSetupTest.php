@@ -34,6 +34,42 @@ class MasterSetupTest extends TestCase
             ->assertSee('Day Shift');
     }
 
+    public function test_office_settings_section_renders_cleanly_without_escaped_quote_artifacts(): void
+    {
+        $admin = $this->admin();
+
+        $response = $this->actingAs($admin)->get('/setup');
+
+        $response->assertOk()
+            ->assertSee('Office Settings')
+            ->assertSee('Branding &amp; Logo / Thumbnail', false)
+            ->assertSee('Organization Details')
+            ->assertSee('Weekend &amp; Overtime Rules', false)
+            ->assertSee('Saturday is a weekend')
+            ->assertSee('Sunday is a weekend (for NGOs / 2-day weekend)')
+            ->assertSee('Count holiday/weekend work as overtime')
+            ->assertSee('Save Office Profile')
+            ->assertSee('Departments')
+            ->assertDontSee('\"', false);
+
+        $this->actingAs($admin)->put('/setup/office', [
+            'office_name' => 'Test NGO Office',
+            'address' => 'Kathmandu, Nepal',
+            'phone' => '01-5550000',
+            'email' => 'info@testngo.org',
+            'saturday_off' => '1',
+            'sunday_off' => '1',
+            'holiday_work_as_overtime' => '1',
+        ])->assertRedirect(route('setup.index'));
+
+        $this->assertDatabaseHas('office_settings', [
+            'office_name' => 'Test NGO Office',
+            'saturday_off' => 1,
+            'sunday_off' => 1,
+            'holiday_work_as_overtime' => 1,
+        ]);
+    }
+
     public function test_admin_can_create_a_new_shift(): void
     {
         $admin = $this->admin();
