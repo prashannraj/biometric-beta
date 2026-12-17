@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\AttendanceStatus;
+use App\Enums\LeaveRequestStatus;
 use App\Models\AttendanceLog;
 use App\Models\DailyAttendance;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\LeaveRequest;
 use App\Models\MonthlyAttendanceSummary;
 use App\Models\OfficeSetting;
 use App\Services\AttendanceCalculatorService;
@@ -16,6 +18,7 @@ use App\Services\AttendanceCalendarService;
 use App\Support\BikramSambat;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
@@ -41,16 +44,43 @@ class ReportController extends Controller
         $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
         $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
         $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
-        $rows = $this->buildRows(
-            $range['start'],
-            $range['end'],
-            $departmentId,
-            $search,
-            $this->monthlySummaryPeriod($range),
-            $mode === 'monthly' ? $matrixDays : null,
-        );
 
-        $employees = Employee::query()->active()->orderBy('emp_pin')->get();
+        $signatoryEmployees = Employee::query()
+            ->active()
+            ->with(['department', 'designation'])
+            ->orderBy('emp_pin')
+            ->get();
+        $employees = $mode === 'yearly' && $departmentId !== null
+            ? $signatoryEmployees->filter(
+                static fn (Employee $employee): bool => (int) $employee->department_id === $departmentId,
+            )->values()
+            : $signatoryEmployees;
+
+        $selectedEmployeeId = null;
+        $selectedEmployee = null;
+        $yearlyMatrix = [];
+
+        if ($mode === 'yearly') {
+            $selectedEmployeeId = $this->resolveYearlyEmployeeId($request, $employees, $departmentId, $search);
+            $selectedEmployee = $selectedEmployeeId !== null
+                ? $employees->firstWhere('id', $selectedEmployeeId)
+                : null;
+            $yearlyMatrix = $selectedEmployee !== null
+                ? $this->buildYearlyMatrixData((int) $range['bs_year'], $selectedEmployee)
+                : [];
+        }
+
+        $rows = $mode === 'yearly'
+            ? []
+            : $this->buildRows(
+                $range['start'],
+                $range['end'],
+                $departmentId,
+                $search,
+                $this->monthlySummaryPeriod($range),
+                $mode === 'monthly' ? $matrixDays : null,
+            );
+
         $departments = Department::query()->orderBy('name')->get();
         $selectedDepartmentName = $departmentId !== null
             ? $departments->firstWhere('id', $departmentId)?->name
@@ -59,6 +89,13 @@ class ReportController extends Controller
         $startBs = BikramSambat::fromAd($range['start']) ?? ['year' => null, 'month' => null, 'day' => null];
         $endBs = BikramSambat::fromAd($range['end']) ?? $startBs;
         $bsParams = $this->buildBsParams($startBs, $endBs);
+        $selectedBsYear = (int) ($range['bs_year'] ?? $startBs['year'] ?? BikramSambat::today()['year']);
+        $bsYears = BikramSambat::yearOptions();
+
+        if (! in_array($selectedBsYear, $bsYears, true)) {
+            $bsYears[] = $selectedBsYear;
+            sort($bsYears);
+        }
 
         return view('reports.index', array_merge([
             'mode' => $mode,
@@ -73,15 +110,20 @@ class ReportController extends Controller
             'bsEnd' => $endBs,
             'selectedDepartmentId' => $departmentId,
             'selectedDepartmentName' => $selectedDepartmentName,
+            'selectedEmployeeId' => $selectedEmployeeId,
+            'selectedBsYear' => $selectedBsYear,
+            'bsYears' => $bsYears,
             'search' => $search,
             'preparedById' => $preparedById,
             'approvedById' => $approvedById,
             'departments' => $departments,
             'employees' => $employees,
+            'signatoryEmployees' => $signatoryEmployees,
             'office' => OfficeSetting::current(),
             'rows' => $rows,
             'matrixDays' => $matrixDays,
             'monthHolidays' => $monthHolidays,
+            'yearlyMatrix' => $yearlyMatrix,
         ], $dailyData));
     }
 
@@ -98,14 +140,30 @@ class ReportController extends Controller
         $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
         $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
         $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
-        $rows = $this->buildRows(
-            $range['start'],
-            $range['end'],
-            $departmentId,
-            $search,
-            $this->monthlySummaryPeriod($range),
-            $mode === 'monthly' ? $matrixDays : null,
-        );
+        $selectedEmployeeId = null;
+        $yearlyMatrix = [];
+
+        if ($mode === 'yearly') {
+            $yearlyEmployees = Employee::query()->active()->with(['department', 'designation'])->orderBy('emp_pin')->get();
+            $selectedEmployeeId = $this->resolveYearlyEmployeeId($request, $yearlyEmployees, $departmentId, $search);
+            $selectedEmployee = $selectedEmployeeId !== null
+                ? $yearlyEmployees->firstWhere('id', $selectedEmployeeId)
+                : null;
+            $yearlyMatrix = $selectedEmployee !== null
+                ? $this->buildYearlyMatrixData((int) $range['bs_year'], $selectedEmployee)
+                : [];
+        }
+
+        $rows = $mode === 'yearly'
+            ? []
+            : $this->buildRows(
+                $range['start'],
+                $range['end'],
+                $departmentId,
+                $search,
+                $this->monthlySummaryPeriod($range),
+                $mode === 'monthly' ? $matrixDays : null,
+            );
 
         $preparedBy = $preparedById ? Employee::query()->find($preparedById) : null;
         $approvedBy = $approvedById ? Employee::query()->find($approvedById) : null;
@@ -127,6 +185,7 @@ class ReportController extends Controller
             'bsParams' => $bsParams,
             'selectedDepartmentId' => $departmentId,
             'selectedDepartmentName' => $selectedDepartmentName,
+            'selectedEmployeeId' => $selectedEmployeeId,
             'search' => $search,
             'preparedById' => $preparedById,
             'approvedById' => $approvedById,
@@ -137,6 +196,7 @@ class ReportController extends Controller
             'rows' => $rows,
             'matrixDays' => $matrixDays,
             'monthHolidays' => $monthHolidays,
+            'yearlyMatrix' => $yearlyMatrix,
         ], $dailyData));
     }
 
@@ -153,14 +213,30 @@ class ReportController extends Controller
         $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
         $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
         $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
-        $rows = $this->buildRows(
-            $range['start'],
-            $range['end'],
-            $departmentId,
-            $search,
-            $this->monthlySummaryPeriod($range),
-            $mode === 'monthly' ? $matrixDays : null,
-        );
+        $selectedEmployeeId = null;
+        $yearlyMatrix = [];
+
+        if ($mode === 'yearly') {
+            $yearlyEmployees = Employee::query()->active()->with(['department', 'designation'])->orderBy('emp_pin')->get();
+            $selectedEmployeeId = $this->resolveYearlyEmployeeId($request, $yearlyEmployees, $departmentId, $search);
+            $selectedEmployee = $selectedEmployeeId !== null
+                ? $yearlyEmployees->firstWhere('id', $selectedEmployeeId)
+                : null;
+            $yearlyMatrix = $selectedEmployee !== null
+                ? $this->buildYearlyMatrixData((int) $range['bs_year'], $selectedEmployee)
+                : [];
+        }
+
+        $rows = $mode === 'yearly'
+            ? []
+            : $this->buildRows(
+                $range['start'],
+                $range['end'],
+                $departmentId,
+                $search,
+                $this->monthlySummaryPeriod($range),
+                $mode === 'monthly' ? $matrixDays : null,
+            );
 
         $preparedBy = $preparedById ? Employee::query()->find($preparedById) : null;
         $approvedBy = $approvedById ? Employee::query()->find($approvedById) : null;
@@ -188,6 +264,7 @@ class ReportController extends Controller
             'rows' => $rows,
             'matrixDays' => $matrixDays,
             'monthHolidays' => $monthHolidays,
+            'yearlyMatrix' => $yearlyMatrix,
         ], $dailyData))
             ->setPaper('a4', 'landscape')
             ->setOption('fontDir', $fontDir)
@@ -215,6 +292,81 @@ class ReportController extends Controller
 
         if ($mode === 'daily') {
             $this->attendanceCalculator->recalculateForDate($range['start']);
+        }
+
+        if ($mode === 'yearly') {
+            $employees = Employee::query()->active()->with(['department', 'designation'])->orderBy('emp_pin')->get();
+            $selectedEmployeeId = $this->resolveYearlyEmployeeId($request, $employees, $departmentId, $search);
+            $selectedEmployee = $selectedEmployeeId !== null
+                ? $employees->firstWhere('id', $selectedEmployeeId)
+                : null;
+            $yearlyMatrix = $this->buildYearlyMatrixData((int) $range['bs_year'], $selectedEmployee);
+
+            $pinSlug = $selectedEmployee !== null ? '-'.$selectedEmployee->emp_pin : '';
+            $filename = 'yearly-attendance-report-'.($range['bs_year'] ?? BikramSambat::today()['year']).$pinSlug.'.csv';
+
+            return response()->streamDownload(function () use ($yearlyMatrix, $range): void {
+                $handle = fopen('php://output', 'w');
+                if ($handle === false) {
+                    return;
+                }
+
+                fwrite($handle, "\xEF\xBB\xBF");
+                fputcsv($handle, [$this->utf8($yearlyMatrix['heading'] ?? ('Period: '.$range['label']))]);
+
+                if (($yearlyMatrix['employee'] ?? null) instanceof Employee) {
+                    $emp = $yearlyMatrix['employee'];
+                    fputcsv($handle, [
+                        'Employee',
+                        $this->utf8($emp->full_name_en ?? $emp->full_name),
+                        $this->utf8($emp->full_name_ne ?? ''),
+                        'PIN: '.$this->utf8($emp->emp_pin),
+                        'Sanket No.: '.$this->utf8($emp->sanket_number ?? '—'),
+                        'Designation: '.$this->utf8($emp->designation?->title ?? '—'),
+                        'Department: '.$this->utf8($emp->department?->name ?? '—'),
+                    ]);
+                }
+
+                fputcsv($handle, []);
+
+                $headers = ['महिना'];
+                for ($d = 1; $d <= 32; $d++) {
+                    $headers[] = BikramSambat::toNepaliDigits($d);
+                }
+                $headers[] = 'हा';
+                $headers[] = 'अनु';
+                $headers[] = 'सा.बि.';
+                $headers[] = 'बिदा';
+                fputcsv($handle, $headers);
+
+                foreach ($yearlyMatrix['months'] ?? [] as $monthRow) {
+                    $csvRow = [$this->utf8($monthRow['month_name'])];
+                    for ($d = 1; $d <= 32; $d++) {
+                        $csvRow[] = $this->utf8($monthRow['days'][$d]['code'] ?? '—');
+                    }
+                    $csvRow[] = $monthRow['counts']['present'];
+                    $csvRow[] = $monthRow['counts']['absent'];
+                    $csvRow[] = $monthRow['counts']['weekly_off'];
+                    $csvRow[] = $monthRow['counts']['holiday'];
+                    fputcsv($handle, $csvRow);
+                }
+
+                $totals = $yearlyMatrix['totals'] ?? ['present' => 0, 'absent' => 0, 'weekly_off' => 0, 'holiday' => 0];
+                $totalRow = ['जम्मा'];
+                for ($d = 1; $d <= 32; $d++) {
+                    $totalRow[] = '';
+                }
+                $totalRow[] = $totals['present'];
+                $totalRow[] = $totals['absent'];
+                $totalRow[] = $totals['weekly_off'];
+                $totalRow[] = $totals['holiday'];
+                fputcsv($handle, $totalRow);
+
+                fclose($handle);
+            }, $filename, [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            ]);
         }
 
         $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
@@ -532,17 +684,229 @@ class ReportController extends Controller
         ];
     }
 
+    private function resolveYearlyEmployeeId(
+        Request $request,
+        Collection $employees,
+        ?int $departmentId,
+        string $search,
+    ): ?int {
+        $requestedId = $request->query('employee_id');
+
+        if (is_numeric($requestedId)) {
+            $employee = $employees->firstWhere('id', (int) $requestedId);
+
+            if ($employee === null
+                || ($departmentId !== null && (int) $employee->department_id !== $departmentId)) {
+                return null;
+            }
+
+            return (int) $employee->id;
+        }
+
+        if ($search === '') {
+            return null;
+        }
+
+        $matches = $employees->filter(
+            fn (Employee $employee): bool => ($departmentId === null || (int) $employee->department_id === $departmentId)
+                && $this->employeeMatchesSearch($employee, $search),
+        );
+
+        return $matches->count() === 1 ? (int) $matches->first()->id : null;
+    }
+
+    private function employeeMatchesSearch(Employee $employee, string $search): bool
+    {
+        if ($search === '') {
+            return true;
+        }
+
+        foreach ([
+            $employee->full_name,
+            $employee->full_name_en,
+            $employee->full_name_ne,
+            $employee->emp_pin,
+            $employee->sanket_number,
+        ] as $value) {
+            if ($value !== null && mb_stripos((string) $value, $search) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array{heading: string, bs_year: int, employee: Employee, months: list<array{month: int, month_name: string, days: array<int, array{code: string, type: string, title: string}|null>, counts: array{present: int, absent: int, weekly_off: int, holiday: int}}>, totals: array{present: int, absent: int, weekly_off: int, holiday: int}}
+     */
+    private function buildYearlyMatrixData(int $bsYear, ?Employee $employee): array
+    {
+        if ($employee === null) {
+            return [];
+        }
+
+        $start = BikramSambat::toAd($bsYear, 1, 1);
+        $end = BikramSambat::toAd($bsYear, 12, BikramSambat::daysInMonth($bsYear, 12));
+
+        if ($start === null || $end === null) {
+            return [];
+        }
+
+        $matrixDays = [];
+        for ($month = 1; $month <= 12; $month++) {
+            for ($day = 1; $day <= BikramSambat::daysInMonth($bsYear, $month); $day++) {
+                $adDate = BikramSambat::toAd($bsYear, $month, $day);
+
+                if ($adDate === null) {
+                    continue;
+                }
+
+                $matrixDays[] = [
+                    'bs_day' => $day,
+                    'nepali_day' => BikramSambat::toNepaliDigits($day),
+                    'weekday_ne' => BikramSambat::nepaliWeekdayShort($adDate->dayOfWeek),
+                    'header_label' => BikramSambat::toNepaliDigits($day).' '.BikramSambat::nepaliWeekdayShort($adDate->dayOfWeek),
+                    'ad_date' => $adDate->toDateString(),
+                    'is_saturday' => $adDate->isSaturday(),
+                    'is_sunday' => $adDate->isSunday(),
+                ];
+            }
+        }
+
+        $rows = $this->buildRows(
+            $start->toDateString(),
+            $end->toDateString(),
+            null,
+            '',
+            null,
+            $matrixDays,
+            (int) $employee->id,
+        );
+        $yearlyRow = $rows[0] ?? null;
+
+        if ($yearlyRow === null) {
+            return [];
+        }
+
+        $approvedLeaveDates = [];
+        $approvedLeaves = LeaveRequest::query()
+            ->where('employee_id', $employee->id)
+            ->where('status', LeaveRequestStatus::Approved)
+            ->whereDate('start_date', '<=', $end->toDateString())
+            ->whereDate('end_date', '>=', $start->toDateString())
+            ->get(['start_date', 'end_date']);
+
+        foreach ($approvedLeaves as $leave) {
+            $leaveStart = CarbonImmutable::parse($leave->start_date)->startOfDay();
+            $leaveEnd = CarbonImmutable::parse($leave->end_date)->startOfDay();
+            $cursor = $leaveStart->lessThan($start) ? $start : $leaveStart;
+            $lastDate = $leaveEnd->greaterThan($end) ? $end : $leaveEnd;
+
+            while ($cursor->lessThanOrEqualTo($lastDate)) {
+                $adDate = $cursor->toDateString();
+                $currentCell = $yearlyRow['daily_cells'][$adDate] ?? null;
+
+                if ($currentCell !== null && ! in_array($currentCell['type'], ['holiday', 'weekly_off'], true)) {
+                    $yearlyRow['daily_cells'][$adDate] = [
+                        'code' => 'बिदा',
+                        'type' => 'holiday',
+                        'title' => 'Approved Leave (स्वीकृत बिदा)',
+                    ];
+                }
+
+                $cursor = $cursor->addDay();
+            }
+        }
+
+        $totals = [
+            'present' => 0,
+            'absent' => 0,
+            'weekly_off' => 0,
+            'holiday' => 0,
+        ];
+        $months = [];
+        $monthNames = [
+            'बैशाख', 'जेठ', 'असार', 'श्रावण', 'भाद्र', 'आश्विन',
+            'कार्तिक', 'मंसिर', 'पुष', 'माघ', 'फाल्गुन', 'चैत्र',
+        ];
+
+        for ($month = 1; $month <= 12; $month++) {
+            $days = [];
+            $counts = [
+                'present' => 0,
+                'absent' => 0,
+                'weekly_off' => 0,
+                'holiday' => 0,
+            ];
+
+            $daysInMonth = BikramSambat::daysInMonth($bsYear, $month);
+
+            for ($day = 1; $day <= 32; $day++) {
+                if ($day > $daysInMonth) {
+                    $days[$day] = null;
+
+                    continue;
+                }
+
+                $adDate = BikramSambat::toAd($bsYear, $month, $day);
+                if ($adDate === null) {
+                    continue;
+                }
+
+                $cell = $yearlyRow['daily_cells'][$adDate->toDateString()]
+                    ?? ['code' => 'अनु', 'type' => 'absent', 'title' => 'Absent (अनुपस्थित)'];
+                $days[$day] = $cell;
+                $counts[$cell['type']]++;
+            }
+
+            foreach ($totals as $type => $count) {
+                $totals[$type] += $counts[$type];
+            }
+
+            $months[] = [
+                'month' => $month,
+                'month_name' => $monthNames[$month - 1],
+                'days' => $days,
+                'counts' => $counts,
+            ];
+        }
+
+        $employeeName = $employee->full_name_ne ?? $employee->full_name_en ?? $employee->full_name;
+        $employeeCode = $employee->sanket_number
+            ? $employee->sanket_number.' / '.$employee->emp_pin
+            : $employee->emp_pin;
+
+        return [
+            'heading' => BikramSambat::toNepaliDigits($bsYear).' सालको '.$employeeName.' ('.$employeeCode.') को वार्षिक हाजिरी विवरण',
+            'bs_year' => $bsYear,
+            'employee' => $employee,
+            'months' => $months,
+            'totals' => $totals,
+        ];
+    }
+
     /**
      * @param  array{year: int, month: int}|null  $bsPeriod
      * @param  list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool}>|null  $matrixDays
      * @return list<array<string, mixed>>
      */
-    private function buildRows(string $start, string $end, ?int $departmentId, string $search, ?array $bsPeriod = null, ?array $matrixDays = null): array
-    {
+    private function buildRows(
+        string $start,
+        string $end,
+        ?int $departmentId,
+        string $search,
+        ?array $bsPeriod = null,
+        ?array $matrixDays = null,
+        ?int $employeeId = null,
+    ): array {
         $employeesQuery = Employee::query()
             ->active()
             ->with(['department', 'designation'])
             ->orderBy('emp_pin');
+
+        if ($employeeId !== null) {
+            $employeesQuery->whereKey($employeeId);
+        }
 
         if ($departmentId !== null) {
             $employeesQuery->where('department_id', $departmentId);
@@ -894,13 +1258,21 @@ class ReportController extends Controller
     }
 
     /**
-     * @return array{start: string, end: string, label: string}
+     * @return array{start: string, end: string, label: string, bs_year: int}
      */
     private function yearlyRange(Request $request): array
     {
-        $bsYear = $request->filled('bs_year')
-            ? BikramSambat::parseYear($request->query('bs_year'))
-            : null;
+        $bsYear = null;
+
+        foreach (['year', 'bs_year'] as $yearParameter) {
+            if ($request->filled($yearParameter)) {
+                $bsYear = BikramSambat::parseYear($request->query($yearParameter));
+
+                if ($bsYear !== null) {
+                    break;
+                }
+            }
+        }
 
         if ($bsYear === null && $request->filled('bs')) {
             $rawBsYear = trim((string) $request->query('bs'));
@@ -913,32 +1285,18 @@ class ReportController extends Controller
             }
         }
 
-        if ($bsYear === null && ! $request->filled('year')) {
+        if ($bsYear === null) {
             $bsYear = BikramSambat::today()['year'];
         }
 
-        if ($bsYear !== null) {
-            $start = BikramSambat::toAd($bsYear, 1, 1);
-            $end = BikramSambat::toAd($bsYear, 12, BikramSambat::daysInMonth($bsYear, 12));
-
-            if ($start !== null && $end !== null) {
-                return [
-                    'start' => $start->toDateString(),
-                    'end' => $end->toDateString(),
-                    'label' => $this->bsYearLabel($bsYear),
-                ];
-            }
-        }
-
-        // Legacy fallback: an AD `Y` year parameter.
-        $legacy = trim((string) $request->query('year', ''));
-        $target = $legacy !== '' ? CarbonImmutable::createFromFormat('!Y', $legacy) : null;
-        $target = $target instanceof CarbonImmutable ? $target : now();
+        $start = BikramSambat::toAd($bsYear, 1, 1);
+        $end = BikramSambat::toAd($bsYear, 12, BikramSambat::daysInMonth($bsYear, 12));
 
         return [
-            'start' => $target->startOfYear()->toDateString(),
-            'end' => $target->endOfYear()->toDateString(),
-            'label' => $this->bsYearLabel(BikramSambat::fromAd($target->startOfYear())['year'] ?? (int) $target->format('Y')),
+            'start' => $start?->toDateString() ?? '',
+            'end' => $end?->toDateString() ?? '',
+            'label' => $this->bsYearLabel($bsYear),
+            'bs_year' => $bsYear,
         ];
     }
 

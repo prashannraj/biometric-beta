@@ -8,6 +8,7 @@
         $actionParams = array_filter(array_merge($bsParams, [
             'mode' => $mode,
             'department_id' => $selectedDepartmentId ?? null,
+            'employee_id' => $selectedEmployeeId ?? null,
             'search' => $search ?? '',
             'prepared_by_id' => $preparedById ?? null,
             'approved_by_id' => $approvedById ?? null,
@@ -16,6 +17,7 @@
         $csvParams = array_filter(array_merge($bsParams, [
             'mode' => $mode,
             'department_id' => $selectedDepartmentId ?? null,
+            'employee_id' => $selectedEmployeeId ?? null,
             'search' => $search ?? '',
         ]), static fn ($value): bool => $value !== null && $value !== '');
     @endphp
@@ -147,7 +149,7 @@
         </div>
     </div>
 
-    <div class="printable {{ $mode === 'monthly' ? 'printable-matrix w-full bg-white border border-slate-200 rounded-xl shadow-sm' : 'max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl shadow-sm' }} px-4 sm:px-6 py-5">
+    <div class="printable {{ in_array($mode, ['monthly', 'yearly'], true) ? 'printable-matrix w-full bg-white border border-slate-200 rounded-xl shadow-sm' : 'max-w-4xl mx-auto bg-white border border-slate-200 rounded-xl shadow-sm' }} px-4 sm:px-6 py-5">
         @if ($mode !== 'daily')
         <div class="mb-4 border-b-2 border-slate-900 pb-3">
             <div class="text-center">
@@ -162,16 +164,18 @@
         <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <div>
                 <h2 class="text-base sm:text-lg font-bold text-slate-900">
-                    {{ $mode === 'monthly' ? 'मासिक हाजिरी प्रतिवेदन (Monthly Attendance Report)' : 'Attendance Report' }}
+                    {{ $mode === 'monthly' ? 'मासिक हाजिरी प्रतिवेदन (Monthly Attendance Report)' : ($mode === 'yearly' ? 'वार्षिक हाजिरी प्रतिवेदन (Yearly Attendance Report)' : 'Attendance Report') }}
                 </h2>
                 <p class="text-xs sm:text-sm text-slate-600">Period: <span class="font-semibold text-slate-900">{{ $label }}</span></p>
-                @if ($search)
+                @if ($search && $mode !== 'yearly')
                     <p class="text-xs text-slate-600">Search: <span class="font-semibold">{{ $search }}</span></p>
                 @endif
             </div>
-            <div class="text-xs text-slate-500">
-                Total Employees: <strong class="text-slate-800">{{ \App\Support\BikramSambat::toNepaliDigits(count($rows)) }}</strong>
-            </div>
+            @if ($mode !== 'yearly')
+                <div class="text-xs text-slate-500">
+                    Total Employees: <strong class="text-slate-800">{{ \App\Support\BikramSambat::toNepaliDigits(count($rows)) }}</strong>
+                </div>
+            @endif
         </div>
 
         @endif
@@ -182,6 +186,12 @@
                     'rows' => $rows,
                     'label' => $label,
                     'monthHolidays' => $monthHolidays ?? [],
+                ])
+            </div>
+        @elseif ($mode === 'yearly')
+            <div class="mb-6 border border-slate-200 rounded-lg overflow-hidden">
+                @include('reports.partials.yearly-matrix', [
+                    'yearlyMatrix' => $yearlyMatrix ?? [],
                 ])
             </div>
         @elseif ($mode === 'daily')

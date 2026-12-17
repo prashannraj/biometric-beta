@@ -42,11 +42,13 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
                 <h1 class="text-2xl font-bold text-slate-900">
-                    {{ $mode === 'monthly' ? 'Monthly Attendance Report' : 'Attendance Reports' }}
+                    {{ $mode === 'monthly' ? 'Monthly Attendance Report' : ($mode === 'yearly' ? 'Yearly Attendance Report' : 'Attendance Reports') }}
                 </h1>
                 <p class="text-sm text-slate-500">
                     @if ($mode === 'monthly')
                         Nepali BS monthly attendance matrix for <strong class="text-slate-700">{{ $label }}</strong> with print and export actions.
+                    @elseif ($mode === 'yearly')
+                        Annual Bikram Sambat attendance matrix by employee for <strong class="text-slate-700">{{ $label }}</strong>.
                     @else
                         Multi-period attendance summary with department, search, CSV/PDF export, and printable signatory report.
                     @endif
@@ -56,7 +58,9 @@
                 <a
                     href="{{ route('reports.print', array_filter(array_merge($bsParams, [
                         'mode' => $mode,
+                        'year' => $mode === 'yearly' ? $selectedBsYear : null,
                         'department_id' => $selectedDepartmentId,
+                        'employee_id' => $selectedEmployeeId,
                         'search' => $search,
                         'prepared_by_id' => $preparedById,
                         'approved_by_id' => $approvedById,
@@ -69,7 +73,9 @@
                 <a
                     href="{{ route('reports.export-csv', array_filter(array_merge($bsParams, [
                         'mode' => $mode,
+                        'year' => $mode === 'yearly' ? $selectedBsYear : null,
                         'department_id' => $selectedDepartmentId,
+                        'employee_id' => $selectedEmployeeId,
                         'search' => $search,
                     ]))) }}"
                     class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition"
@@ -80,7 +86,9 @@
                 <a
                     href="{{ route('reports.export-pdf', array_filter(array_merge($bsParams, [
                         'mode' => $mode,
+                        'year' => $mode === 'yearly' ? $selectedBsYear : null,
                         'department_id' => $selectedDepartmentId,
+                        'employee_id' => $selectedEmployeeId,
                         'search' => $search,
                         'prepared_by_id' => $preparedById,
                         'approved_by_id' => $approvedById,
@@ -108,19 +116,43 @@
                     </select>
                 </div>
                 <div class="min-w-0">
-                    <label for="{{ $mode === 'custom' ? 'bs_start' : 'bs' }}" class="mb-1 block text-xs font-medium text-slate-700">{{ $mode === 'daily' ? 'Date (BS)' : ($mode === 'monthly' ? 'Month (BS)' : ($mode === 'yearly' ? 'Year (BS)' : 'Start Date (BS)')) }}</label>
+                    <label for="{{ $mode === 'yearly' ? 'year' : ($mode === 'custom' ? 'bs_start' : 'bs') }}" class="mb-1 block text-xs font-medium text-slate-700">{{ $mode === 'daily' ? 'Date (BS)' : ($mode === 'monthly' ? 'Month (BS)' : ($mode === 'yearly' ? 'BS Year' : 'Start Date (BS)')) }}</label>
                     @if ($mode === 'daily')
                         @include('partials.bs-date-fields', ['prefix' => 'bs', 'bsYear' => $bsYear, 'bsMonth' => $bsMonth, 'bsDay' => $bsDay, 'withMonth' => true, 'showDay' => true, 'useDatePicker' => true])
                     @elseif ($mode === 'monthly')
                         @include('partials.bs-date-fields', ['prefix' => 'bs', 'bsYear' => $bsYear, 'bsMonth' => $bsMonth, 'withMonth' => true, 'showDay' => false, 'useDatePicker' => true])
                     @elseif ($mode === 'yearly')
-                        @include('partials.bs-date-fields', ['prefix' => 'bs', 'bsYear' => $bsYear, 'withMonth' => false, 'showDay' => false, 'useDatePicker' => true])
+                        <select id="year" name="year" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+                            @foreach ($bsYears as $year)
+                                <option value="{{ $year }}" {{ $selectedBsYear === $year ? 'selected' : '' }}>
+                                    {{ \App\Support\BikramSambat::toNepaliDigits($year) }} BS
+                                </option>
+                            @endforeach
+                        </select>
                     @else
                         @include('partials.bs-date-fields', ['prefix' => 'bs_start', 'bsYear' => $bsStart['year'] ?? null, 'bsMonth' => $bsStart['month'] ?? null, 'bsDay' => $bsStart['day'] ?? null, 'withMonth' => true, 'showDay' => true, 'useDatePicker' => true])
                         <span class="text-xs text-slate-400">to</span>
                         @include('partials.bs-date-fields', ['prefix' => 'bs_end', 'bsYear' => $bsEnd['year'] ?? null, 'bsMonth' => $bsEnd['month'] ?? null, 'bsDay' => $bsEnd['day'] ?? null, 'withMonth' => true, 'showDay' => true, 'useDatePicker' => true])
                     @endif
                 </div>
+
+                @if ($mode === 'yearly')
+                    <div class="flex flex-col gap-1 lg:col-span-2">
+                        <label for="employee_id" class="text-xs font-medium text-slate-700">Employee (कर्मचारी)</label>
+                        <select id="employee_id" name="employee_id" class="w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+                            <option value="">-- कर्मचारी छान्नुहोस् --</option>
+                            @foreach ($employees as $employee)
+                                <option value="{{ $employee->id }}" {{ (int) $selectedEmployeeId === (int) $employee->id ? 'selected' : '' }}>
+                                    {{ $employee->full_name_ne ?? $employee->full_name_en ?? $employee->full_name }}
+                                    · PIN {{ $employee->emp_pin }}
+                                    @if ($employee->sanket_number)
+                                        · Code {{ $employee->sanket_number }}
+                                    @endif
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
 
                 <div class="flex flex-col sm:flex-row sm:items-center gap-2">
                     <label for="department_id" class="text-xs font-medium text-slate-700 sm:mr-2">Department</label>
@@ -131,7 +163,7 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="flex flex-col sm:flex-row sm:items-center gap-2 lg:col-span-2">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2 {{ $mode === 'yearly' ? 'lg:col-span-1' : 'lg:col-span-2' }}">
                     <label for="search" class="text-xs font-medium text-slate-700 sm:mr-2">Search</label>
                     <input id="search" name="search" type="search" value="{{ $search }}" placeholder="Name, PIN, or Sanket No..." class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm flex-1 min-w-0">
                     <button type="submit" class="rounded-lg bg-slate-900 hover:bg-slate-800 px-4 py-1.5 text-sm font-medium text-white">Generate</button>
@@ -146,12 +178,16 @@
                 @endforeach
                 <input type="hidden" name="department_id" value="{{ $selectedDepartmentId ?? '' }}">
                 <input type="hidden" name="search" value="{{ $search }}">
+                @if ($mode === 'yearly')
+                    <input type="hidden" name="year" value="{{ $selectedBsYear }}">
+                    <input type="hidden" name="employee_id" value="{{ $selectedEmployeeId ?? '' }}">
+                @endif
 
                 <div class="flex flex-col gap-1 min-w-[200px] flex-1">
                     <label class="text-xs font-medium text-slate-700">Prepared By (तयार गर्ने)</label>
                     <select name="prepared_by_id" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full">
                         <option value="">— Select —</option>
-                        @foreach ($employees as $employee)
+                        @foreach ($signatoryEmployees as $employee)
                             <option value="{{ $employee->id }}" {{ $preparedById == $employee->id ? 'selected' : '' }}>
                                 {{ $employee->full_name }} · {{ $employee->designation?->title ?? '—' }} · {{ $employee->sanket_number ?? '—' }}
                             </option>
@@ -162,7 +198,7 @@
                     <label class="text-xs font-medium text-slate-700">Approved By (स्वीकृत गर्ने)</label>
                     <select name="approved_by_id" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm w-full">
                         <option value="">— Select —</option>
-                        @foreach ($employees as $employee)
+                        @foreach ($signatoryEmployees as $employee)
                             <option value="{{ $employee->id }}" {{ $approvedById == $employee->id ? 'selected' : '' }}>
                                 {{ $employee->full_name }} · {{ $employee->designation?->title ?? '—' }} · {{ $employee->sanket_number ?? '—' }}
                             </option>
@@ -187,6 +223,16 @@
                 'rows' => $rows,
                 'label' => $label,
                 'monthHolidays' => $monthHolidays,
+            ])
+        @elseif ($mode === 'yearly')
+            <div class="hidden print:block px-4 py-2 border-b-2 border-slate-900 text-center">
+                <div class="text-sm font-bold text-slate-900 uppercase">{{ $office->office_name ?? config('app.name') }}</div>
+                <div class="text-xs text-slate-600">{{ $office->address ?? '' }}</div>
+                <div class="text-xs font-semibold text-slate-800 mt-1">वार्षिक हाजिरी प्रतिवेदन (Yearly Attendance Report) &mdash; {{ $label }}</div>
+            </div>
+
+            @include('reports.partials.yearly-matrix', [
+                'yearlyMatrix' => $yearlyMatrix ?? [],
             ])
         @elseif ($mode === 'daily')
             <div class="report-card bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">

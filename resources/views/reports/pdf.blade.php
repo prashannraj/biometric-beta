@@ -64,6 +64,7 @@
         table.matrix td.cell-absent, .badge-absent { background: #fee2e2 !important; color: #b91c1c !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
         table.matrix td.cell-weekly-off, .badge-weekly-off { background: #fecaca !important; color: #991b1b !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
         table.matrix td.cell-holiday, .badge-holiday { background: #dbeafe !important; color: #1e40af !important; font-weight: bold; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
+        table.matrix td.cell-disabled { background: #f8fafc !important; color: #94a3b8 !important; font-family: 'NotoSansDevanagari', 'DejaVu Sans', sans-serif; }
         .legend-bar { margin-bottom: 8px; padding: 4px 6px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 7.5px; }
         .legend-item { display: inline-block; margin-right: 10px; padding: 1px 4px; border: 1px solid #cbd5e1; }
         .text-center { text-align: center; }
@@ -104,12 +105,87 @@
                 </td>
                 <td class="right">
                     <div>Generated: {{ \App\Support\BikramSambat::toNepaliDigits(\App\Support\BikramSambat::formatBsDateTime(now()->setTimezone('Asia/Kathmandu'), true, 'H:i') ?? '') }} BS</div>
-                    <div>Employees: {{ count($rows) }}</div>
+                    @if ($mode !== 'yearly')
+                        <div>Employees: {{ count($rows) }}</div>
+                    @endif
                 </td>
             </tr>
         </table>
 
-        @if ($mode === 'monthly' && ! empty($matrixDays))
+        @if ($mode === 'yearly' && ! empty($yearlyMatrix) && ! empty($yearlyMatrix['employee']))
+            <?php
+                $yEmp = $yearlyMatrix['employee'];
+                $yTotals = $yearlyMatrix['totals'] ?? ['present' => 0, 'absent' => 0, 'weekly_off' => 0, 'holiday' => 0];
+            ?>
+            <div class="legend-bar">
+                <div class="np" style="font-size: 10px; font-weight: bold; color: #0f172a; margin-bottom: 3px;">
+                    {{ $u($yearlyMatrix['heading']) }}
+                </div>
+                <div style="margin-bottom: 5px; font-size: 8px; color: #334155;">
+                    <strong>Employee:</strong> {{ $u($yEmp->full_name_en ?? $yEmp->full_name) }}
+                    @if (! empty($yEmp->full_name_ne))
+                        (<span class="np">{{ $u($yEmp->full_name_ne) }}</span>)
+                    @endif
+                    &nbsp;|&nbsp; <strong>PIN / Sanket:</strong> {{ $u($yEmp->sanket_number ? $yEmp->sanket_number.' / '.$yEmp->emp_pin : $yEmp->emp_pin) }}
+                    &nbsp;|&nbsp; <strong>Designation:</strong> {{ $u($yEmp->designation?->title ?? '—') }}
+                    &nbsp;|&nbsp; <strong>Department:</strong> {{ $u($yEmp->department?->name ?? '—') }}
+                </div>
+                <strong>Legend (<span class="np">संकेत</span>):</strong>
+                <span class="legend-item badge-present">हा = Present</span>
+                <span class="legend-item badge-absent">अनु = Absent</span>
+                <span class="legend-item badge-weekly-off">सा.बि. = Weekly Off</span>
+                <span class="legend-item badge-holiday">बिदा = Holiday / Leave</span>
+            </div>
+
+            <table class="data matrix">
+                <thead>
+                    <tr>
+                        <th class="left-col np" style="width: 48px;">महिना</th>
+                        @for ($d = 1; $d <= 32; $d++)
+                            <th style="width: 17px;">{{ \App\Support\BikramSambat::toNepaliDigits($d) }}</th>
+                        @endfor
+                        <th class="badge-present" style="width: 18px;">हा</th>
+                        <th class="badge-absent" style="width: 18px;">अनु</th>
+                        <th class="badge-weekly-off" style="width: 22px;">सा.बि.</th>
+                        <th class="badge-holiday" style="width: 18px;">बिदा</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($yearlyMatrix['months'] as $monthRow)
+                        <?php $mCounts = $monthRow['counts']; ?>
+                        <tr>
+                            <td class="left-col np" style="font-weight: bold;">{{ $u($monthRow['month_name']) }}</td>
+                            @for ($d = 1; $d <= 32; $d++)
+                                <?php
+                                    $cell = $monthRow['days'][$d] ?? ['code' => '—', 'type' => 'disabled'];
+                                    $cellClass = match ($cell['type']) {
+                                        'present' => 'cell-present',
+                                        'weekly_off' => 'cell-weekly-off',
+                                        'holiday' => 'cell-holiday',
+                                        'absent' => 'cell-absent',
+                                        default => 'cell-disabled',
+                                    };
+                                ?>
+                                <td class="text-center {{ $cellClass }}">{{ $cell['code'] }}</td>
+                            @endfor
+                            <td class="text-center">{{ $mCounts['present'] }}</td>
+                            <td class="text-center">{{ $mCounts['absent'] }}</td>
+                            <td class="text-center">{{ $mCounts['weekly_off'] }}</td>
+                            <td class="text-center">{{ $mCounts['holiday'] }}</td>
+                        </tr>
+                    @endforeach
+                    <tr>
+                        <td colspan="33" class="text-right np" style="font-weight: bold; background: #f1f5f9;">
+                            वार्षिक जम्मा (Annual Totals):
+                        </td>
+                        <td class="text-center cell-present">{{ $yTotals['present'] }}</td>
+                        <td class="text-center cell-absent">{{ $yTotals['absent'] }}</td>
+                        <td class="text-center cell-weekly-off">{{ $yTotals['weekly_off'] }}</td>
+                        <td class="text-center cell-holiday">{{ $yTotals['holiday'] }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        @elseif ($mode === 'monthly' && ! empty($matrixDays))
             <div class="legend-bar">
                 <strong>Legend (<span class="np">संकेत</span>):</strong>
                 <span class="legend-item badge-present">हा = Present</span>
