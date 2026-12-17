@@ -194,6 +194,15 @@
                     'yearlyMatrix' => $yearlyMatrix ?? [],
                 ])
             </div>
+        @elseif ($mode === 'custom')
+            <div class="mb-6 border border-slate-200 rounded-lg overflow-hidden">
+                @include('reports.partials.monthly-matrix', [
+                    'matrixDays' => $matrixDays ?? [],
+                    'rows' => $rows,
+                    'label' => $customRangeLabel ?? $label,
+                    'monthHolidays' => $monthHolidays ?? [],
+                ])
+            </div>
         @elseif ($mode === 'daily')
             @include('attendance.partials.daily-official-header')
             <div class="overflow-hidden mb-8">

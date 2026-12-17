@@ -234,7 +234,21 @@
             @include('reports.partials.yearly-matrix', [
                 'yearlyMatrix' => $yearlyMatrix ?? [],
             ])
-        @elseif ($mode === 'daily')
+        @elseif ($mode === 'custom')
+            <div class="hidden print:block px-4 py-2 border-b-2 border-slate-900 text-center">
+                <div class="text-sm font-bold text-slate-900 uppercase">{{ $office->office_name ?? config('app.name') }}</div>
+                <div class="text-xs text-slate-600">{{ $office->address ?? '' }}</div>
+                <div class="text-xs font-semibold text-slate-800 mt-1">कस्टम मिति हाजिरी प्रतिवेदन (Custom Attendance Report) &mdash; {{ $customRangeLabel }}</div>
+            </div>
+
+            @include('reports.partials.monthly-matrix', [
+                'matrixDays' => $matrixDays,
+                'rows' => $rows,
+                'label' => $customRangeLabel ?? $label,
+                'monthHolidays' => $monthHolidays,
+            ])
+
+@elseif ($mode === 'daily')
             <div class="report-card bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="no-print px-6 py-4 border-b border-slate-200">
                     @include('attendance.partials.daily-official-header')

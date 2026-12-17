@@ -185,7 +185,7 @@
                     </tr>
                 </tbody>
             </table>
-        @elseif ($mode === 'monthly' && ! empty($matrixDays))
+        @elseif (($mode === 'monthly' || $mode === 'custom') && ! empty($matrixDays))
             <div class="legend-bar">
                 <strong>Legend (<span class="np">संकेत</span>):</strong>
                 <span class="legend-item badge-present">हा = Present</span>

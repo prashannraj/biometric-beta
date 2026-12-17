@@ -41,8 +41,28 @@ class ReportController extends Controller
         $approvedById = $request->query('approved_by_id');
 
         $range = $this->resolveRange($request, $mode);
-        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
-        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
+        $customMatrix = null;
+        $customRangeLabel = null;
+
+        if ($mode === 'custom') {
+            $fromBs = $request->query('from_bs') ?? $request->query('start_bs') ?? $request->query('bs_start');
+            $toBs = $request->query('to_bs') ?? $request->query('end_bs') ?? $request->query('bs_end');
+
+            if ($fromBs && $toBs) {
+                $fromAd = BikramSambat::fromAd(trim($fromBs));
+                $toAd = BikramSambat::fromAd(trim($toBs));
+
+                if ($fromAd && $toAd && $fromAd <= $toAd) {
+                    $matrixDays = $this->buildCustomMatrixDays($fromAd->toDateString(), $toAd->toDateString());
+                    $customMatrix = $this->buildCustomMatrixData($matrixDays, $fromAd, $toAd);
+                    $customRangeLabel = $customMatrix['period'];
+                }
+            }
+        }
+
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['matrixDays'] : []);
+        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['monthHolidays'] : []);
+
         $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
 
         $signatoryEmployees = Employee::query()
@@ -99,7 +119,7 @@ class ReportController extends Controller
 
         return view('reports.index', array_merge([
             'mode' => $mode,
-            'label' => $range['label'],
+            'label' => $customRangeLabel ?? $range['label'],
             'start' => $range['start'],
             'end' => $range['end'],
             'bsParams' => $bsParams,
@@ -108,6 +128,8 @@ class ReportController extends Controller
             'bsDay' => $startBs['day'],
             'bsStart' => $startBs,
             'bsEnd' => $endBs,
+            'customMatrix' => $customMatrix,
+            'customRangeLabel' => $customRangeLabel,
             'selectedDepartmentId' => $departmentId,
             'selectedDepartmentName' => $selectedDepartmentName,
             'selectedEmployeeId' => $selectedEmployeeId,
@@ -137,8 +159,26 @@ class ReportController extends Controller
         $approvedById = $request->query('approved_by_id');
 
         $range = $this->resolveRange($request, $mode);
-        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
-        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
+        $customMatrix = null;
+        $customRangeLabel = null;
+
+        if ($mode === 'custom') {
+            $fromBs = $request->query('from_bs') ?? $request->query('start_bs') ?? $request->query('bs_start');
+            $toBs = $request->query('to_bs') ?? $request->query('end_bs') ?? $request->query('bs_end');
+
+            if ($fromBs && $toBs) {
+                $fromAd = BikramSambat::fromAd(trim($fromBs));
+                $toAd = BikramSambat::fromAd(trim($toBs));
+
+                if ($fromAd && $toAd && $fromAd <= $toAd) {
+                    $matrixDays = $this->buildCustomMatrixDays($fromAd->toDateString(), $toAd->toDateString());
+                    $customMatrix = $this->buildCustomMatrixData($matrixDays, $fromAd, $toAd);
+                    $customRangeLabel = $customMatrix['period'];
+                }
+            }
+        }
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['matrixDays'] : []);
+        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['monthHolidays'] : []);
         $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
         $selectedEmployeeId = null;
         $yearlyMatrix = [];
@@ -210,8 +250,26 @@ class ReportController extends Controller
         $approvedById = $request->query('approved_by_id');
 
         $range = $this->resolveRange($request, $mode);
-        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
-        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : [];
+        $customMatrix = null;
+        $customRangeLabel = null;
+
+        if ($mode === 'custom') {
+            $fromBs = $request->query('from_bs') ?? $request->query('start_bs') ?? $request->query('bs_start');
+            $toBs = $request->query('to_bs') ?? $request->query('end_bs') ?? $request->query('bs_end');
+
+            if ($fromBs && $toBs) {
+                $fromAd = BikramSambat::fromAd(trim($fromBs));
+                $toAd = BikramSambat::fromAd(trim($toBs));
+
+                if ($fromAd && $toAd && $fromAd <= $toAd) {
+                    $matrixDays = $this->buildCustomMatrixDays($fromAd->toDateString(), $toAd->toDateString());
+                    $customMatrix = $this->buildCustomMatrixData($matrixDays, $fromAd, $toAd);
+                    $customRangeLabel = $customMatrix['period'];
+                }
+            }
+        }
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['matrixDays'] : []);
+        $monthHolidays = $mode === 'monthly' ? $this->buildMonthHolidaysSummary($matrixDays, $range['start'], $range['end']) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['monthHolidays'] : []);
         $dailyData = $mode === 'daily' ? $this->buildDailyReportRecords($range['start'], $departmentId, $search, $statusFilter) : [];
         $selectedEmployeeId = null;
         $yearlyMatrix = [];
@@ -289,6 +347,24 @@ class ReportController extends Controller
         $search = trim((string) $request->query('search', ''));
 
         $range = $this->resolveRange($request, $mode);
+        $customMatrix = null;
+        $customRangeLabel = null;
+
+        if ($mode === 'custom') {
+            $fromBs = $request->query('from_bs') ?? $request->query('start_bs') ?? $request->query('bs_start');
+            $toBs = $request->query('to_bs') ?? $request->query('end_bs') ?? $request->query('bs_end');
+
+            if ($fromBs && $toBs) {
+                $fromAd = BikramSambat::fromAd(trim($fromBs));
+                $toAd = BikramSambat::fromAd(trim($toBs));
+
+                if ($fromAd && $toAd && $fromAd <= $toAd) {
+                    $matrixDays = $this->buildCustomMatrixDays($fromAd->toDateString(), $toAd->toDateString());
+                    $customMatrix = $this->buildCustomMatrixData($matrixDays, $fromAd, $toAd);
+                    $customRangeLabel = $customMatrix['period'];
+                }
+            }
+        }
 
         if ($mode === 'daily') {
             $this->attendanceCalculator->recalculateForDate($range['start']);
@@ -369,7 +445,7 @@ class ReportController extends Controller
             ]);
         }
 
-        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : [];
+        $matrixDays = $mode === 'monthly' ? $this->buildMonthlyMatrixDays($range) : ($mode === 'custom' && $customMatrix !== null ? $customMatrix['matrixDays'] : []);
         $rows = $this->buildRows(
             $range['start'],
             $range['end'],
@@ -583,6 +659,116 @@ class ReportController extends Controller
         }
 
         return $days;
+    }
+
+    /**
+     * Build ordered BS day descriptors for a custom date range matrix.
+     *
+     * @param  string $startAd ISO AD date string (start of range)
+     * @param  string $endAd ISO AD date string (end of range)
+     * @return list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool, is_weekly_off: bool}>
+     */
+    private function buildCustomMatrixDays(string $startAd, string $endAd): array
+    {
+        $days = [];
+        $office = OfficeSetting::current();
+        $saturdayOff = (bool) ($office->saturday_off ?? true);
+        $sundayOff = (bool) ($office->sunday_off ?? false);
+
+        $cursor = CarbonImmutable::parse($startAd)->startOfDay();
+        $lastDate = CarbonImmutable::parse($endAd)->startOfDay();
+
+        while ($cursor->lessThanOrEqualTo($lastDate)) {
+            $bs = BikramSambat::fromAd($cursor);
+            $dayNumber = $bs['day'] ?? (int) $cursor->format('j');
+            $nepaliDay = BikramSambat::toNepaliDigits($dayNumber);
+            $weekdayNe = BikramSambat::nepaliWeekdayShort($cursor->dayOfWeek);
+
+            $days[] = [
+                'bs_day' => $dayNumber,
+                'nepali_day' => $nepaliDay,
+                'weekday_ne' => $weekdayNe,
+                'header_label' => $nepaliDay.' '.$weekdayNe,
+                'ad_date' => $cursor->toDateString(),
+                'is_saturday' => $cursor->isSaturday(),
+                'is_sunday' => $cursor->isSunday(),
+                'is_weekly_off' => ($saturdayOff && $cursor->isSaturday()) || ($sundayOff && $cursor->isSunday()),
+            ];
+
+            $cursor = $cursor->addDay();
+        }
+
+        return $days;
+    }
+
+    /**
+     * Build custom matrix data (days + rows + period label) for the custom range mode.
+     *
+     * @param  list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool, is_weekly_off: bool}>  $matrixDays
+     * @param  CarbonImmutable $fromAd
+     * @param  CarbonImmutable $toAd
+     * @return array{'matrixDays': list<array>, 'rows': array, 'period': string}
+     */
+    private function buildCustomMatrixData(array $matrixDays, CarbonImmutable $fromAd, CarbonImmutable $toAd): array
+    {
+        $range = [
+            'start' => $fromAd->toDateString(),
+            'end' => $toAd->toDateString(),
+            'label' => BikramSambat::toBsString($fromAd).' - '.BikramSambat::toBsString($toAd),
+        ];
+
+        $rows = $this->buildRows(
+            $fromAd->toDateString(),
+            $toAd->toDateString(),
+            null,
+            '',
+            null,
+            $matrixDays,
+        );
+
+        return [
+            'matrixDays' => $matrixDays,
+            'rows' => $rows,
+            'period' => $range['label'],
+        ];
+    }
+
+    /**
+     * Collect active public holidays occurring within the custom matrix for display in the legend area.
+     *
+     * @param  list<array{bs_day: int, nepali_day: string, weekday_ne: string, header_label: string, ad_date: string, is_saturday: bool, is_sunday: bool}>  $matrixDays
+     * @return list<array{date_label: string, title: string, type_label: string}>
+     */
+    private function buildCustomMonthHolidaysSummary(array $matrixDays, string $start, string $end): array
+    {
+        if ($matrixDays === []) {
+            return [];
+        }
+
+        $daysByAdDate = [];
+        foreach ($matrixDays as $day) {
+            $daysByAdDate[$day['ad_date']] = $day;
+        }
+
+        $holidaysByDate = $this->attendanceCalendar->activeHolidaysByDate($start, $end);
+        $summary = [];
+
+        foreach ($holidaysByDate as $adDate => $holidays) {
+            $day = $daysByAdDate[$adDate] ?? null;
+            if ($day === null) {
+                continue;
+            }
+
+            foreach ($holidays as $holiday) {
+                $summary[] = [
+                    'date_label' => $day['header_label'],
+                    'title' => $holiday->title,
+                    'type_label' => $holiday->getHolidayTypeDisplay(),
+                ];
+            }
+        }
+
+        return $summary;
     }
 
     /**
